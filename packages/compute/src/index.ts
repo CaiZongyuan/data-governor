@@ -49,6 +49,7 @@ export async function runQuery(input: {
   parameters: Parameter[];
   limit: number;
   offset: number;
+  signal?: AbortSignal;
 }): Promise<QueryResult> {
   const validated = queryOptions.safeParse({
     sql: input.sql,
@@ -68,8 +69,12 @@ export async function runQuery(input: {
   const instance = await createInstance();
   try {
     const connection = await instance.connect();
+    const interrupt = () => connection.interrupt();
+    input.signal?.addEventListener('abort', interrupt, { once: true });
     try {
+      input.signal?.throwIfAborted();
       await scopeDataset(connection, path);
+      input.signal?.throwIfAborted();
       const statement = await prepareSelect(connection, sql);
       try {
         bindParameters(statement, parameters);
@@ -78,9 +83,11 @@ export async function runQuery(input: {
         statement.destroySync();
       }
     } catch (error) {
+      input.signal?.throwIfAborted();
       if (error instanceof AppError) throw error;
       throw new AppError('QUERY_FAILED', error instanceof Error ? error.message : 'DuckDB query failed.');
     } finally {
+      input.signal?.removeEventListener('abort', interrupt);
       connection.closeSync();
     }
   } finally {

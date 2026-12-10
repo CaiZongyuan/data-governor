@@ -3,6 +3,7 @@ import { relative, resolve } from 'node:path';
 import { apiPrefix, AppError, pythonRoutes, routes } from '@data-governor/protocol';
 import { dashboardRoutes } from '@data-governor/protocol/dashboard';
 import { feedbackRoutes } from '@data-governor/protocol/feedback';
+import { sourceRoutes } from '@data-governor/protocol/sources';
 import { studioRoutes } from '@data-governor/protocol/studio';
 import type { Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
@@ -10,7 +11,8 @@ import { getCookie, setCookie } from 'hono/cookie';
 const sessionCookie = 'dg_studio';
 const ticketLifetime = 120_000;
 const operatorOnly = new Set<string>([
-  routes.health, routes.stop, studioRoutes.launch, studioRoutes.agentToken, feedbackRoutes.submit, ...Object.values(pythonRoutes),
+  routes.health, routes.stop, studioRoutes.launch, studioRoutes.agentToken, feedbackRoutes.submit,
+  sourceRoutes.approveLocalHttp, ...Object.values(pythonRoutes),
 ]);
 const studioOnly = new Set<string>([
   studioRoutes.startRun, studioRoutes.approveRun, studioRoutes.cancelRun, studioRoutes.exportAsset, studioRoutes.importAsset,

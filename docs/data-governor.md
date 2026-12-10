@@ -490,7 +490,7 @@ Open Artifacts 为 Codex 提供 stdio MCP 桥，将工具请求转给本地 Daem
 | P4-01 | Mosaic 验证 | Neo → Arrow IPC → 表格、联动图和筛选 | P1-07 | 类型一致、内存有界、联动可用 |
 | P4-02 | Mosaic Dashboard | connector、Spec、手工配置、保存与联动 | P3-04、P4-01 | 重新打开固定版本分析 |
 | P5-01 | Desktop | Electron shell、后端生命周期、目标平台打包 | P3-07 | 安装即用，关闭窗口后任务继续 |
-| P5-02 | HTTP 与 PostgreSQL | HTTP 导入和只读 PostgreSQL 来源 | P1-05、P3-01 | 可登记、预览和导入 |
+| P5-02 | HTTP 与 PostgreSQL | [HTTP 导入和只读 PostgreSQL 来源](remote-sources.md) | P1-05、P3-01 | 可登记、预览和导入 |
 | P5-03 | S3 存储验证 | 验证 OpenDAL 原生包、私有桶、流式读写、范围读取与中断恢复 | P0-02、P1-04 | 指纹一致，缓冲区内存占用有界 |
 | P5-04 | S3 连接 | S3 文件导入与引用、受管理对象读写 | P3-01、P5-03 | 真实文件可导入、查询和复核 |
 | P5-05 | Python 验证 | uv 锁定、进程超时、输入输出、取消 | P0-01 | 记录运行、取消与依赖行为 |

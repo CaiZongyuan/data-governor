@@ -127,7 +127,8 @@ test('v5 catalog upgrades with lossless snapshot text and preserves default Parq
 
     const path = join(workspace, '.opendata', 'catalog.sqlite');
     using db = new DatabaseSync(path);
-    db.exec('DROP TABLE ducklake_approval_intent; DROP TABLE ducklake_backings; PRAGMA user_version = 5');
+    db.exec(`DROP TABLE remote_source_imports; DROP TABLE registered_remote_sources;
+      DROP TABLE ducklake_approval_intent; DROP TABLE ducklake_backings; PRAGMA user_version = 5`);
 
     catalog = new Catalog(compute);
     const run = await stage(catalog, workspace, pipeline, 'default');
@@ -138,7 +139,7 @@ test('v5 catalog upgrades with lossless snapshot text and preserves default Parq
     await assert.rejects(stage(catalog, workspace, managed, 'disabled'), { code: 'DUCKLAKE_DISABLED' });
     using backup = new DatabaseSync(`${path}.v5.bak`, { readOnly: true });
     assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 5);
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 6);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 7);
 
     const snapshotId = '9007199254740993';
     const table = `dataset_${version.datasetId.replaceAll('-', '')}`;

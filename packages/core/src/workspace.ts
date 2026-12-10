@@ -13,6 +13,8 @@ import { LocalStorage } from '@data-governor/storage';
 import type { ManagedTables } from './compute.ts';
 import { transaction } from './database.ts';
 import { RunStore } from './runs.ts';
+import { remoteSourceMigration, SourceStore } from './sources.ts';
+import type { RemoteSourceAdapter } from './sources.ts';
 
 const sqliteBusy = 5;
 const sqliteLocked = 6;
@@ -114,6 +116,7 @@ const migrations = [
     base_snapshot TEXT NOT NULL,
     approved_by TEXT NOT NULL
   ) STRICT;`,
+  remoteSourceMigration,
 ];
 
 const inboxPageSize = 20;
@@ -122,11 +125,13 @@ const datasetVersionRows = `
   SELECT r.workspace_id AS workspaceId, r.id AS datasetId, v.id, v.version, r.name,
          s.path AS sourcePath, v.sha256, v.bytes, v.created_at AS createdAt,
          CASE WHEN b.version_id IS NOT NULL THEN json_object('kind', 'ducklake', 'catalogId', b.catalog_id,
-           'schema', b.schema_name, 'table', b.table_name, 'snapshotId', b.snapshot_id) END AS backing
+           'schema', b.schema_name, 'table', b.table_name, 'snapshotId', b.snapshot_id) END AS backing,
+         remote.evidence AS sourceEvidence
   FROM dataset_versions AS v
   JOIN resources AS r ON r.id = v.dataset_id
   JOIN sources AS s ON s.id = v.source_id AND s.workspace_id = r.workspace_id
   LEFT JOIN ducklake_backings AS b ON b.version_id = v.id
+  LEFT JOIN remote_source_imports AS remote ON remote.version_id = v.id
   WHERE r.workspace_id = ? AND r.kind = 'dataset'
 `;
 
@@ -139,8 +144,11 @@ function readAssetRelease(row: Record<string, SQLOutputValue>): AssetRelease {
   return assetReleaseSchema.parse({ manifest: JSON.parse(String(row.manifest)), directory: row.directory });
 }
 
-function readDatasetVersion({ backing, ...row }: Record<string, SQLOutputValue>): DatasetVersion {
-  return datasetVersionSchema.parse(backing === null ? row : { ...row, backing: JSON.parse(String(backing)) });
+function readDatasetVersion({ backing, sourceEvidence, ...row }: Record<string, SQLOutputValue>): DatasetVersion {
+  return datasetVersionSchema.parse({ ...row,
+    ...(backing === null ? {} : { backing: JSON.parse(String(backing)) }),
+    ...(sourceEvidence === null ? {} : { sourceEvidence: JSON.parse(String(sourceEvidence)) }),
+  });
 }
 
 async function migrate(db: DatabaseSync, path: string): Promise<void> {
@@ -177,6 +185,7 @@ function acquireWriter(path: string): DatabaseSync {
 
 export class WorkspaceSession {
   readonly runs: RunStore;
+  readonly sources: SourceStore;
   readonly #workspace: Workspace;
   readonly #storage: LocalStorage;
   readonly #db: DatabaseSync;
@@ -188,6 +197,7 @@ export class WorkspaceSession {
     this.#db = db;
     this.#lock = lock;
     this.runs = new RunStore(db, storage, this, tables);
+    this.sources = new SourceStore(db, storage, workspace.id);
   }
 
   static async open(path: string, create: boolean, tables?: ManagedTables): Promise<WorkspaceSession> {
@@ -210,6 +220,7 @@ export class WorkspaceSession {
 
       const workspace = workspaceSchema.parse({ id: existing ? existing.id : randomUUID(), path });
       await storage.prepareStorage();
+      await storage.clearRemoteSourceScratch();
       if (!existing) {
         db.prepare('INSERT INTO workspaces (singleton, id) VALUES (1, ?)').run(workspace.id);
       }
@@ -310,18 +321,32 @@ export class WorkspaceSession {
   }
 
   async importDataset(sourcePath: string, name: string): Promise<DatasetVersion> {
+    return this.#importParquet(name, async id => ({ sourcePath, ...await this.#storage.stageParquet(sourcePath, id) }));
+  }
+
+  async importSource(sourceId: string, name: string | undefined, adapter: RemoteSourceAdapter, signal: AbortSignal): Promise<DatasetVersion> {
+    const source = this.sources.get(sourceId);
+    return this.#importParquet(name ?? source.name, async id => {
+      const { evidence } = await this.sources.read(source, adapter, signal, undefined, this.#storage.stagedParquetPath(id));
+      const fingerprint = await this.#storage.fingerprintStagedParquet(id, signal);
+      const sourcePath = source.kind === 'http' ? source.url :
+        `postgresql-source:${source.profile}/${encodeURIComponent(source.schema)}/${encodeURIComponent(source.table)}`;
+      return { ...fingerprint, sourcePath, sourceEvidence: evidence };
+    });
+  }
+
+  async #importParquet(name: string, stage: (id: string) => Promise<Pick<DatasetVersion, 'sourcePath' | 'sha256' | 'bytes' | 'sourceEvidence'>>): Promise<DatasetVersion> {
     const id = randomUUID();
     this.#db.prepare('INSERT INTO import_intents (version_id) VALUES (?)').run(id);
     try {
-      const fingerprint = await this.#storage.stageParquet(sourcePath, id);
+      const staged = await stage(id);
       const version = datasetVersionSchema.parse({
         workspaceId: this.#workspace.id,
         datasetId: randomUUID(),
         id,
         version: 1,
         name,
-        sourcePath,
-        ...fingerprint,
+        ...staged,
         createdAt: new Date().toISOString(),
       });
       await this.#storage.publishParquet(id);
@@ -471,6 +496,7 @@ export class WorkspaceSession {
       INSERT INTO dataset_versions (id, dataset_id, source_id, version, sha256, bytes, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(version.id, version.datasetId, sourceId, version.version, version.sha256, version.bytes, version.createdAt);
+    if (version.sourceEvidence) this.sources.recordImport(version.id, version.sourceEvidence);
     if (version.backing) {
       const { catalogId, schema, table, snapshotId } = version.backing;
       this.#db.prepare(`INSERT INTO ducklake_backings (version_id, catalog_id, schema_name, table_name, snapshot_id)

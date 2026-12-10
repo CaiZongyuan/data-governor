@@ -3,6 +3,7 @@ import type {
   DatasetProfile, DuckLakeBacking, DuckLakeCommit, Parameter, PreparedPython, PreparePythonInput,
   QualityReport, QualityRule, QueryInput, QueryResult, Run, Workspace,
 } from '@data-governor/protocol';
+import type { RemoteSourceAdapter } from './sources.ts';
 
 export interface ManagedTables {
   prepare(workspace: Workspace, existingCatalog: boolean): Promise<string>;
@@ -25,6 +26,7 @@ export interface PythonExecutor {
 
 export interface CatalogCompute {
   python?: PythonExecutor;
+  remoteSources?: RemoteSourceAdapter;
   transformDataset?(input: {
     filePath: string;
     outputPath: string;

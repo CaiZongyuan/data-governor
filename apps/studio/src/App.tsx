@@ -102,7 +102,8 @@ function WorkspaceStudio({ location, workspacePath, initialData, go, switchWorks
     </Suspense>;
     switch (view) {
       case 'overview': return <Overview name={name} latest={latest} data={data} onImport={onImport} />;
-      case 'sources': return <Sources versions={data.datasets} imports={new Set(data.imports.map(item => item.version.id))} onImport={onImport} />;
+      case 'sources': return <Sources workspacePath={canonicalPath} versions={data.datasets} imports={new Set(data.imports.map(item => item.version.id))}
+        onImport={onImport} onRemoteImport={version => { void refresh().then(() => navigate(datasetLink(version))).catch(() => {}); }} />;
       case 'datasets': return <DatasetPage location={location} groups={groups} data={data} onImport={onImport} />;
       case 'dashboard': return <Suspense fallback={<Busy />}>
         <DashboardPage workspacePath={canonicalPath} data={data} resourceId={resourceId} revision={revision} navigate={navigate} />

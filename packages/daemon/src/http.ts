@@ -31,6 +31,10 @@ import {
   dashboardRoutes, dashboardWorkspaceSchema, getDashboardSchema, openDashboardSessionSchema, saveDashboardSchema,
 } from '@data-governor/protocol/dashboard';
 import { feedbackReadSchema, feedbackRoutes, feedbackSubmitSchema, piSessionIdSchema, piSessionInputSchema } from '@data-governor/protocol/feedback';
+import {
+  approveHttpInputSchema, importSourceInputSchema, listSourcesInputSchema, previewSourceInputSchema,
+  registerSourceInputSchema, sourceRoutes,
+} from '@data-governor/protocol/sources';
 import { studioRoutes } from '@data-governor/protocol/studio';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
@@ -50,6 +54,7 @@ export type CatalogAccess = Pick<Catalog,
   'saveQuery' | 'getSavedQuery' | 'runSavedQuery' | 'getAssetExportSource' | 'recordAssetRelease' |
   'getAssetRelease' | 'importAssetVersion' | 'verifyImportedAsset' | 'close' |
   'listDashboards' | 'getDashboard' | 'saveDashboard' |
+  'listSources' | 'registerSource' | 'previewSource' | 'importSource' |
   'attachPiSession' | 'submitFeedback' | 'feedbackInbox' | 'markFeedbackRead'
 >;
 
@@ -164,6 +169,31 @@ export function createApp(options: {
     const { workspacePath, datasetId, versionId, ...query } = await readWorkspace(c, queryInputSchema);
     const { filePath } = await catalog.resolveDatasetVersion(workspacePath, datasetId, versionId);
     return c.json(queryResultSchema.parse(await runQuery({ filePath, ...query })));
+  });
+
+  app.use('/api/v1/sources/*', bodyLimit({
+    maxSize: 16 * 1024,
+    onError: () => errorResponse(new AppError('SOURCE_REQUEST_TOO_LARGE', 'The source request exceeds 16 KiB.', 413)),
+  }));
+  app.post(sourceRoutes.list, async c => {
+    const { workspacePath } = await readWorkspace(c, listSourcesInputSchema);
+    return c.json(await catalog.listSources(workspacePath));
+  });
+  app.post(sourceRoutes.register, async c => {
+    const { workspacePath, source } = await readWorkspace(c, registerSourceInputSchema);
+    return c.json(await catalog.registerSource(workspacePath, source), 201);
+  });
+  app.post(sourceRoutes.approveLocalHttp, async c => {
+    const { workspacePath, source } = await readWorkspace(c, approveHttpInputSchema);
+    return c.json(await catalog.registerSource(workspacePath, source, true), 201);
+  });
+  app.post(sourceRoutes.preview, async c => {
+    const { workspacePath, sourceId, limit } = await readWorkspace(c, previewSourceInputSchema);
+    return c.json(await catalog.previewSource(workspacePath, sourceId, limit));
+  });
+  app.post(sourceRoutes.import, async c => {
+    const { workspacePath, sourceId, name } = await readWorkspace(c, importSourceInputSchema);
+    return c.json(await catalog.importSource(workspacePath, sourceId, name), 201);
   });
 
   app.get('/studio', c => serveStudioFile(c, studioDirectory));

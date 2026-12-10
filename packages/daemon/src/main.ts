@@ -1,4 +1,5 @@
 import { DuckLakeManagedTables, profileDataset, runQuery, transformDataset, verifyDataset } from '@data-governor/compute';
+import { createRemoteSourceAdapter } from '@data-governor/compute/sources';
 import { Catalog } from '@data-governor/core';
 import { runtimeDirectory } from './discovery.ts';
 import { windowsPythonExecutor } from './python/executor.ts';
@@ -13,8 +14,10 @@ if (process.platform === 'win32') process.on('SIGBREAK', terminate);
 try {
   const extensionPath = process.env.DG_DUCKLAKE_EXTENSION;
   await runDaemon(runtimeDirectory(), {
-    createCatalog: () => new Catalog({ profileDataset, runQuery, transformDataset, verifyDataset, python: windowsPythonExecutor() },
-      extensionPath ? new DuckLakeManagedTables(extensionPath) : undefined),
+    createCatalog: () => new Catalog({
+      profileDataset, runQuery, transformDataset, verifyDataset,
+      python: windowsPythonExecutor(), remoteSources: createRemoteSourceAdapter(),
+    }, extensionPath ? new DuckLakeManagedTables(extensionPath) : undefined),
     runQuery,
   }, shutdown);
 } catch (error) {

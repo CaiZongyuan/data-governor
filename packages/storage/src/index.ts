@@ -264,6 +264,16 @@ export class LocalStorage {
     return join(this.#imports, kind === 'snapshot' ? `snapshot-${filename}` : filename);
   }
 
+  remoteSourceScratch(): { csv: string; parquet: string } {
+    return { csv: join(this.#imports, 'remote-source.csv'), parquet: join(this.#imports, 'remote-source.parquet') };
+  }
+
+  async clearRemoteSourceScratch(): Promise<void> {
+    const { csv, parquet } = this.remoteSourceScratch();
+    await unlinkIfPresent(csv);
+    await unlinkIfPresent(parquet);
+  }
+
   #objectPath(id: string): string {
     return join(this.#objects, parquetFilename(id));
   }

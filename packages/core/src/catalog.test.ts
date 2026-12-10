@@ -157,6 +157,8 @@ test('the governance migration backs up a P1 catalog and preserves its exact Dat
     try {
       // Return the fixture to the original schema with its existing imports intact.
       legacy.exec(`
+        DROP TABLE remote_source_imports;
+        DROP TABLE registered_remote_sources;
         DROP TABLE ducklake_approval_intent;
         DROP TABLE ducklake_backings;
         DROP INDEX dashboard_workspace;

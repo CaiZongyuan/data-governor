@@ -16,10 +16,14 @@ import {
   getSavedQuery,
   getWorkspaceContents,
   importDataset,
+  importSource,
   issueAgentToken,
   launchStudio,
+  listSources,
   preparePython,
+  previewSource,
   registerPipeline,
+  registerSource,
   runSavedQuery,
   startDaemon,
   startPythonRun,
@@ -34,6 +38,11 @@ const help = `Data Governor
 
   open-data workspace create <path> [--json]
   open-data dataset import <path> [--workspace <path>] [--format parquet] [--name <name>] [--json]
+  open-data source register-http <url> --name <name> [--allow-local] [--workspace <path>]
+  open-data source register-postgres <profile> --schema <schema> --table <table> --name <name> [--workspace <path>]
+  open-data source list [--workspace <path>]
+  open-data source preview <sourceId> [--limit <n>] [--workspace <path>]
+  open-data source import <sourceId> [--name <name>] [--workspace <path>]
   open-data query run --dataset <datasetId>@<versionId> --file <sql> [--workspace <path>]
                       [--parameters <json-array>] [--limit <n>] [--offset <n>] [--json]
   open-data query saved <queryId> [--revision <n>] [--limit <n>] [--offset <n>] [--workspace <path>]
@@ -186,6 +195,7 @@ async function main(args: string[]): Promise<void> {
         'pi-session': { type: 'string' }, author: { type: 'string' }, anchor: { type: 'string' },
         python: { type: 'string' }, uv: { type: 'string' }, 'script-sha256': { type: 'string' },
         'lock-sha256': { type: 'string' }, 'idempotency-key': { type: 'string' },
+        'allow-local': { type: 'boolean' }, schema: { type: 'string' }, table: { type: 'string' },
       },
     });
     if (values.help || !positionals.length) {
@@ -200,6 +210,9 @@ async function main(args: string[]): Promise<void> {
     const allowed: Record<string, string[]> = {
       'workspace create': [],
       'dataset import': ['workspace', 'format', 'name'],
+      'source register-http': ['workspace', 'name', 'allow-local'],
+      'source register-postgres': ['workspace', 'name', 'schema', 'table'],
+      'source list': ['workspace'], 'source preview': ['workspace', 'limit'], 'source import': ['workspace', 'name'],
       'query run': ['workspace', 'dataset', 'file', 'parameters', 'limit', 'offset'],
       'query saved': ['workspace', 'revision', 'limit', 'offset'],
       'catalog list': ['workspace'], 'dataset profile': ['workspace'], 'resource register': ['workspace'],
@@ -215,7 +228,8 @@ async function main(args: string[]): Promise<void> {
       if (key !== 'json' && !allowed[name].includes(key)) usage(`--${key} is not supported by ${name}`);
     }
     const takesPath = ['workspace create', 'dataset import', 'dataset profile', 'resource register', 'run status', 'query saved', 'asset download', 'feedback submit',
-      'python prepare', 'python run', 'python cancel'];
+      'python prepare', 'python run', 'python cancel',
+      'source register-http', 'source register-postgres', 'source preview', 'source import'];
     if (path !== undefined && !takesPath.includes(name)) {
       usage(`Unexpected positional argument for ${name}`);
     }
@@ -229,6 +243,26 @@ async function main(args: string[]): Promise<void> {
         writeResult(await importDataset({
           workspacePath, sourcePath: resolve(required(path, 'Parquet path')), name: values.name,
         }), json);
+        break;
+      case 'source register-http':
+        writeResult(await registerSource(workspacePath, {
+          kind: 'http', name: required(values.name, '--name'), url: required(path, 'URL'),
+        }, values['allow-local']), json);
+        break;
+      case 'source register-postgres':
+        writeResult(await registerSource(workspacePath, {
+          kind: 'postgres', name: required(values.name, '--name'), profile: required(path, 'Profile'),
+          schema: required(values.schema, '--schema'), table: required(values.table, '--table'),
+        }), json);
+        break;
+      case 'source list':
+        writeResult(await listSources(workspacePath), json);
+        break;
+      case 'source preview':
+        writeResult(await previewSource(workspacePath, required(path, 'Source ID'), integerOption(values.limit, 'limit')), json);
+        break;
+      case 'source import':
+        writeResult(await importSource(workspacePath, required(path, 'Source ID'), values.name), json);
         break;
       case 'query run': {
         const input = queryInputSchema.safeParse({

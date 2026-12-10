@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sourceEvidenceSchema } from './sources.ts';
 
 export const protocolVersion = 1;
 export const apiPrefix = '/api/v1';
@@ -50,6 +51,7 @@ export const datasetVersionSchema = z.strictObject({
   bytes: z.number().int().nonnegative(),
   createdAt: z.iso.datetime(),
   backing: duckLakeBackingSchema.optional(),
+  sourceEvidence: sourceEvidenceSchema.optional(),
 });
 
 export const queryInputSchema = z.strictObject({
@@ -201,7 +203,7 @@ export const assetRightsSchema = z.strictObject({
 });
 export const assetManifestSchema = z.strictObject({
   schemaVersion: z.literal(1), id, createdAt: z.iso.datetime(), approvedBy: name,
-  data: datasetVersionSchema.omit({ sourcePath: true, backing: true }).extend({ file: z.literal('data.parquet') }),
+  data: datasetVersionSchema.omit({ sourcePath: true, backing: true, sourceEvidence: true }).extend({ file: z.literal('data.parquet') }),
   schema: z.array(columnSchema).min(1),
   lineage: z.strictObject({ runId: id, pipelineId: id, revision, input: datasetRefSchema }),
   contract: contractSchema, report: qualityReportSchema, query: savedQuerySchema, rights: assetRightsSchema,

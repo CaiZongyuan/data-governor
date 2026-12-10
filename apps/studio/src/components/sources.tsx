@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Icon } from './icons';
+import { RemoteSources } from './remote-sources';
 import { DataTable, EmptyState, ErrorNotice, PageHeading, Panel, formatDate } from './studio-ui';
 
 const absolutePath = /^(?:[a-z]:[\\/]|\/|\\\\[^\\])/i;
@@ -78,19 +79,23 @@ export function ImportDialog({ workspacePath, close, imported }: {
   </Dialog>;
 }
 
-export function Sources({ versions, imports, onImport }: { versions: DatasetVersion[]; imports: Set<string>; onImport(): void }) {
+export function Sources({ versions, imports, workspacePath, onImport, onRemoteImport }: {
+  versions: DatasetVersion[]; imports: Set<string>; workspacePath: string; onImport(): void; onRemoteImport(version: DatasetVersion): void;
+}) {
   const sources = versions.filter(version => !version.sourcePath.startsWith('run:') && !imports.has(version.id))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return <>
-    <PageHeading title="数据源" description="登记本地 Parquet 来源，创建可重复查询的数据版本。" actions={<ImportButton onClick={onImport} />} />
-    <Panel title="已登记来源">
-      {sources.length ? <DataTable columns={['文件', '数据版本', '导入时间', '文件指纹', '状态']} rowKeys={sources.map(version => version.id)}
+    <PageHeading title="数据源" actions={<ImportButton onClick={onImport} />} />
+    <RemoteSources workspacePath={workspacePath} imported={onRemoteImport} />
+    <Panel title="导入记录">
+      {sources.length ? <DataTable columns={['来源', '数据版本', '导入时间', '文件指纹', '状态']} rowKeys={sources.map(version => version.id)}
         rows={sources.map(version => [
-          <div className="table-detail-cell"><strong>{workspaceName(version.sourcePath)}</strong><small>{version.sourcePath}</small></div>,
+          <div className="table-detail-cell"><strong>{version.sourceEvidence ? version.name : workspaceName(version.sourcePath)}</strong>
+            <small>{version.sourceEvidence?.kind === 'http' ? version.sourceEvidence.finalUrl : version.sourcePath}</small></div>,
           <ResourceLink className="text-link" to={datasetLink(version)}>{version.name} · v{version.version}</ResourceLink>,
           formatDate(version.createdAt), <code title={version.sha256}>{version.sha256.slice(0, 12)}…</code>,
           <Badge variant="secondary" className="status-good">已登记</Badge>,
-        ])} /> : <EmptyState title="尚无本地来源" description="导入 Parquet 后，这里会显示来源路径、文件指纹和对应的数据版本。" />}
+        ])} /> : <EmptyState title="尚无导入记录" />}
     </Panel>
   </>;
 }

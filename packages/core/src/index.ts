@@ -15,6 +15,8 @@ import type {
 } from '@data-governor/protocol';
 import { savedDashboardSchema, saveDashboardSchema } from '@data-governor/protocol/dashboard';
 import type { SavedDashboard, SaveDashboardInput } from '@data-governor/protocol/dashboard';
+import { approveHttpInputSchema, importSourceInputSchema, previewSourceInputSchema, registerSourceInputSchema } from '@data-governor/protocol/sources';
+import type { RemoteSourceInput } from '@data-governor/protocol/sources';
 import { assetReleaseSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { computeUnavailable } from './compute.ts';
@@ -100,6 +102,37 @@ export class Catalog {
     const sourcePath = resolve(parsed.data.sourcePath);
     const name = parsed.data.name ?? (parse(sourcePath).name.trim().slice(0, 255).trim() || 'dataset');
     return this.#withWorkspace(parsed.data.workspacePath, false, session => session.importDataset(sourcePath, name));
+  }
+
+  async listSources(workspacePath: string) {
+    return this.#withWorkspace(workspacePath, false, session => session.sources.list());
+  }
+
+  async registerSource(workspacePath: string, source: RemoteSourceInput, localApproved = false) {
+    const schema = localApproved ? approveHttpInputSchema : registerSourceInputSchema;
+    const input = validate(schema.safeParse({ workspacePath, source }), 'Invalid remote source registration.');
+    return this.#withWorkspace(input.workspacePath, false, session =>
+      session.sources.register(input.source, localApproved, this.#sourceAdapter(), this.#shutdown.signal));
+  }
+
+  async previewSource(workspacePath: string, sourceId: string, limit?: number) {
+    const input = validate(previewSourceInputSchema.safeParse({ workspacePath, sourceId, limit }), 'Invalid source preview request.');
+    return this.#withWorkspace(input.workspacePath, false, async session => {
+      const source = session.sources.get(input.sourceId);
+      const { page } = await session.sources.read(source, this.#sourceAdapter(), this.#shutdown.signal, input.limit);
+      return queryResultSchema.parse(page);
+    });
+  }
+
+  async importSource(workspacePath: string, sourceId: string, name?: string) {
+    const input = validate(importSourceInputSchema.safeParse({ workspacePath, sourceId, name }), 'Invalid source import request.');
+    return this.#withWorkspace(input.workspacePath, false, session =>
+      session.importSource(input.sourceId, input.name, this.#sourceAdapter(), this.#shutdown.signal));
+  }
+
+  #sourceAdapter() {
+    if (!this.#compute.remoteSources) throw new AppError('SOURCE_UNAVAILABLE', 'Remote sources are unavailable in this catalog.', 503);
+    return this.#compute.remoteSources;
   }
 
   async resolveDatasetVersion(workspacePath: string, datasetId: string, versionId: string): Promise<{ version: DatasetVersion; filePath: string }> {

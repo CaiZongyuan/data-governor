@@ -8,6 +8,7 @@
     "./dashboard": "./src/dashboard.ts",
     "./feedback": "./src/feedback.ts",
     "./resource": "./src/resource.ts",
+    "./sources": "./src/sources.ts",
     "./studio": "./src/studio.ts"
   },
   "dependencies": { "zod": "4.6.7" }

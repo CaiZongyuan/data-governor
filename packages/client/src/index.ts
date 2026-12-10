@@ -29,6 +29,11 @@ import { feedbackDraftSchema, feedbackInboxSchema, feedbackReadSchema, feedbackR
 import type { FeedbackDraft } from '@data-governor/protocol/feedback';
 import { exactResourceSchema } from '@data-governor/protocol/resource';
 import type { ExactResource } from '@data-governor/protocol/resource';
+import {
+  approveHttpInputSchema, importSourceInputSchema, listSourcesInputSchema, previewSourceInputSchema, registerSourceInputSchema,
+  remoteSourceSchema, remoteSourcesSchema, sourceRoutes,
+} from '@data-governor/protocol/sources';
+import type { RemoteSourceInput } from '@data-governor/protocol/sources';
 import { assetReleaseSchema, studioRoutes, workspaceContentsSchema } from '@data-governor/protocol/studio';
 
 interface Schema<T> {
@@ -243,6 +248,23 @@ export async function importDataset(input: ImportInput): Promise<DatasetVersion>
     workspacePath: resolve(parsed.workspacePath),
     sourcePath: resolve(parsed.sourcePath),
   }, datasetVersionSchema);
+}
+
+export function listSources(workspacePath: string) {
+  return post(sourceRoutes.list, parseInput(listSourcesInputSchema, { workspacePath }), remoteSourcesSchema);
+}
+
+export function registerSource(workspacePath: string, source: RemoteSourceInput, localApproved = false) {
+  const schema = localApproved ? approveHttpInputSchema : registerSourceInputSchema;
+  return post(localApproved ? sourceRoutes.approveLocalHttp : sourceRoutes.register, parseInput(schema, { workspacePath, source }), remoteSourceSchema);
+}
+
+export function previewSource(workspacePath: string, sourceId: string, limit?: number) {
+  return post(sourceRoutes.preview, parseInput(previewSourceInputSchema, { workspacePath, sourceId, limit }), queryResultSchema);
+}
+
+export function importSource(workspacePath: string, sourceId: string, name?: string) {
+  return post(sourceRoutes.import, parseInput(importSourceInputSchema, { workspacePath, sourceId, name }), datasetVersionSchema);
 }
 
 export async function executeQuery(input: QueryInput): Promise<QueryResult> {
