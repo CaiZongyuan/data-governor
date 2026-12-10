@@ -3,6 +3,8 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import type { SQLOutputValue } from 'node:sqlite';
 import { AppError, assetManifestSchema, datasetVersionSchema, pipelineRevisionSchema, savedQuerySchema, workspaceSchema } from '@data-governor/protocol';
 import type { AssetManifest, DatasetRef, DatasetVersion, ImportedAsset, PipelineInput, PipelineRevision, SavedQuery, SaveQueryInput, Workspace } from '@data-governor/protocol';
+import { feedbackSchema } from '@data-governor/protocol/feedback';
+import type { Feedback, FeedbackDraft, PiSession } from '@data-governor/protocol/feedback';
 import { assetReleaseSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { LocalStorage } from '@data-governor/storage';
@@ -75,7 +77,23 @@ const migrations = [
     manifest TEXT NOT NULL,
     directory TEXT NOT NULL
   ) STRICT;`,
+  `CREATE TABLE pi_sessions (
+    id TEXT PRIMARY KEY
+  ) STRICT;
+  CREATE TABLE feedback (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES pi_sessions(id),
+    resource TEXT NOT NULL,
+    author TEXT NOT NULL,
+    text TEXT NOT NULL,
+    anchor TEXT,
+    created_at TEXT NOT NULL,
+    read_at TEXT
+  ) STRICT;
+  CREATE INDEX feedback_pending ON feedback (session_id) WHERE read_at IS NULL;`,
 ];
+
+const inboxPageSize = 20;
 
 const datasetVersionRows = `
   SELECT r.workspace_id AS workspaceId, r.id AS datasetId, v.id, v.version, r.name,
@@ -185,6 +203,55 @@ export class WorkspaceSession {
 
   get workspace(): Workspace {
     return { ...this.#workspace };
+  }
+
+  attachPiSession(sessionId: string): PiSession {
+    this.#db.prepare('INSERT INTO pi_sessions (id) VALUES (?) ON CONFLICT (id) DO NOTHING').run(sessionId);
+    return { workspaceId: this.#workspace.id, sessionId };
+  }
+
+  submitFeedback(sessionId: string, draft: FeedbackDraft): Feedback {
+    if (!this.#db.prepare('SELECT 1 FROM pi_sessions WHERE id = ?').get(sessionId)) {
+      throw new AppError('PI_SESSION_NOT_FOUND', 'This Pi session has not attached to the workspace.', 404);
+    }
+    const resource = { ...draft.resource, id: draft.resource.id.toLowerCase() };
+    if (resource.kind === 'dataset') {
+      resource.versionId = resource.versionId.toLowerCase();
+      this.#datasetVersion({ datasetId: resource.id, versionId: resource.versionId });
+    } else {
+      this.#readRevision(resource.id, resource.kind, resource.revision);
+    }
+    const item = feedbackSchema.parse({
+      ...draft, resource, workspaceId: this.#workspace.id, sessionId,
+      id: randomUUID(), createdAt: new Date().toISOString(), readAt: null,
+    });
+    this.#db.prepare(`
+      INSERT INTO feedback (id, session_id, resource, author, text, anchor, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(item.id, item.sessionId, JSON.stringify(item.resource), item.author, item.text, item.anchor ?? null, item.createdAt);
+    return item;
+  }
+
+  feedbackInbox(sessionId: string): { feedback: Feedback[]; hasMore: boolean } {
+    const rows = this.#db.prepare(`
+      SELECT * FROM feedback WHERE session_id = ? AND read_at IS NULL ORDER BY rowid LIMIT ?
+    `).all(sessionId, inboxPageSize + 1);
+    return { feedback: rows.slice(0, inboxPageSize).map(row => this.#readFeedback(row)), hasMore: rows.length > inboxPageSize };
+  }
+
+  markFeedbackRead(sessionId: string, feedbackId: string): Feedback {
+    const row = this.#db.prepare(`
+      UPDATE feedback SET read_at = COALESCE(read_at, ?) WHERE session_id = ? AND id = ? RETURNING *
+    `).get(new Date().toISOString(), sessionId, feedbackId);
+    if (!row) throw new AppError('FEEDBACK_NOT_FOUND', 'The feedback item could not be found in this session.', 404);
+    return this.#readFeedback(row);
+  }
+
+  #readFeedback(row: Record<string, SQLOutputValue>): Feedback {
+    return feedbackSchema.parse({
+      workspaceId: this.#workspace.id, sessionId: row.session_id, resource: JSON.parse(String(row.resource)),
+      id: row.id, text: row.text, author: row.author, anchor: row.anchor ?? undefined, createdAt: row.created_at, readAt: row.read_at,
+    });
   }
 
   contents(): WorkspaceContents {

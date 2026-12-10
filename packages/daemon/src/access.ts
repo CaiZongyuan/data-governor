@@ -1,24 +1,27 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { relative, resolve } from 'node:path';
 import { apiPrefix, AppError, routes } from '@data-governor/protocol';
+import { feedbackRoutes } from '@data-governor/protocol/feedback';
 import { studioRoutes } from '@data-governor/protocol/studio';
 import type { Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 
 const sessionCookie = 'dg_studio';
 const ticketLifetime = 120_000;
-const operatorOnly = new Set<string>([routes.health, routes.stop, studioRoutes.launch, studioRoutes.agentToken]);
+const operatorOnly = new Set<string>([routes.health, routes.stop, studioRoutes.launch, studioRoutes.agentToken, feedbackRoutes.submit]);
 const studioOnly = new Set<string>([
   studioRoutes.startRun, studioRoutes.approveRun, studioRoutes.cancelRun, studioRoutes.exportAsset, studioRoutes.importAsset,
 ]);
 const agentPosts = new Set<string>([
   routes.executeQuery, studioRoutes.contents, studioRoutes.profile, studioRoutes.registerPipeline, studioRoutes.getPipeline,
   studioRoutes.getRun, studioRoutes.getQuery, studioRoutes.runSavedQuery, studioRoutes.verifyAsset, studioRoutes.downloadAsset,
+  feedbackRoutes.attach, feedbackRoutes.inbox, feedbackRoutes.read,
 ]);
 
 interface AgentGrant {
   workspacePath: string;
   issuedPath: string;
+  piSessionId?: string;
 }
 
 export type AccessEnv = { Variables: { agentGrant?: AgentGrant } };
@@ -35,6 +38,12 @@ export function workspaceScope(c: Context<AccessEnv>, workspacePath: string): st
     throw new AppError('FORBIDDEN', 'The agent token is scoped to a different workspace.', 403);
   }
   return grant.workspacePath;
+}
+
+export function requirePiSession(c: Context<AccessEnv>, sessionId: string): void {
+  if (c.get('agentGrant')?.piSessionId !== sessionId) {
+    throw new AppError('FORBIDDEN', 'This operation requires an Agent token bound to this Pi session.', 403);
+  }
 }
 
 function requireOrigin(c: Context, origin: string): void {
@@ -85,9 +94,9 @@ export function createAccess(operatorToken: string) {
       throw new AppError('UNAUTHORIZED', 'The request requires a valid daemon token or Studio session.', 401);
     },
 
-    issueAgent(workspacePath: string, issuedPath: string): string {
+    issueAgent(workspacePath: string, issuedPath: string, piSessionId?: string): string {
       const token = randomBytes(32).toString('hex');
-      agents.set(`Bearer ${token}`, { workspacePath, issuedPath: resolve(issuedPath) });
+      agents.set(`Bearer ${token}`, { workspacePath, issuedPath: resolve(issuedPath), piSessionId });
       return token;
     },
 

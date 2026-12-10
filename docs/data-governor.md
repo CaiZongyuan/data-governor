@@ -420,13 +420,13 @@ Agent 用已有文件工具编辑 Manifest 和 SQL。`register` 校验 Schema、
 
 Open Artifacts 为 Codex 提供 stdio MCP 桥，将工具请求转给本地 Daemon 的 `/mcp`。Pi 扩展在 Pi 侧注册原生工具，经 Harness Kit 的私有 WebSocket 绑定会话和调用 Daemon。普通 CLI 通过鉴权 HTTP 调用同一套工具。资源打开、反馈回到原会话和自动唤醒取决于 Harness 提供的能力。 [Open Artifacts 接入调研](research/open-artifacts-integration.md)
 
-试用版先以 Codex 和 Pi 验证共同 CLI。通用 stdio MCP 经 Client SDK 和 Daemon 提供 Workspace 目录、固定版本检查、受限查询、Run 状态和指向确切资源的 Studio 链接。产生原生交互需求时再做 Pi 扩展，验证会话绑定、资源打开和反馈投递。 [stdio MCP 启动与工具说明](mcp.md)
+试用版以 Codex 和 Pi 验证共同 CLI。通用 stdio MCP 和 Pi 原生工具经 Client SDK 和 Daemon 提供 Workspace 目录、固定版本检查、受限查询、Run 状态和指向确切资源的 Studio 链接。Pi 扩展在 `session_start` 用 Workspace 与 Pi session ID 登记会话，操作者签发的 grant 同时限定这两项。 [stdio MCP 启动与工具说明](mcp.md) · [Pi 扩展与反馈说明](pi.md)
 
 试用版资源可在本地浏览器单独打开。后续 iframe 嵌入使用显式允许的 origin、短期资源限定令牌、只读默认权限及 frame CSP。
 
 ### 11.4 Feedback
 
-后续反馈记录关联 resourceId、revision、anchor（字段/行/图表/文件）、作者、文本、状态和可选 sessionRef。持久化待处理列表允许查询，支持 wake 的插件可向绑定会话投递。新修订按各自的执行与提交授权处理。
+本地操作者可通过 CLI 将反馈提交给指定 Pi 会话，关联确切的 Dataset Version 或 Pipeline、Query 修订。反馈记录保存资源引用、可选 anchor、作者、文本、创建时间和已读时间。Pi 会话可主动查看待处理列表并确认已读，记录在重启后保留。新修订按各自的执行与提交授权处理。Pi 1.8.0 的本地接入使用显式收件箱读取。后台推送和自动唤醒留待后续。 [Pi 扩展与反馈说明](pi.md#提交和读取反馈)
 
 ## 12. 安全、数据权利与恢复
 

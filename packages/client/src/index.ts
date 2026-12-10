@@ -23,6 +23,10 @@ import {
   workspaceSchema,
 } from '@data-governor/protocol';
 import type { DatasetRef, DatasetVersion, Health, ImportInput, PipelineInput, QueryInput, QueryResult, Workspace } from '@data-governor/protocol';
+import { feedbackDraftSchema, feedbackInboxSchema, feedbackReadSchema, feedbackRoutes, feedbackSchema, piSessionInputSchema, piSessionSchema } from '@data-governor/protocol/feedback';
+import type { FeedbackDraft } from '@data-governor/protocol/feedback';
+import { exactResourceSchema } from '@data-governor/protocol/resource';
+import type { ExactResource } from '@data-governor/protocol/resource';
 import { assetReleaseSchema, studioRoutes, workspaceContentsSchema } from '@data-governor/protocol/studio';
 
 interface Schema<T> {
@@ -252,6 +256,18 @@ export function getDatasetProfile(workspacePath: string, dataset: DatasetRef) {
   return post(studioRoutes.profile, { workspacePath: resolve(workspacePath), ...parseInput(datasetRefSchema, dataset) }, profileSchema);
 }
 
+function findDatasetVersion(versions: DatasetVersion[], { datasetId, versionId }: DatasetRef): DatasetVersion {
+  const version = versions.find(item => item.datasetId === datasetId.toLowerCase() && item.id === versionId.toLowerCase());
+  if (!version) throw new AppError('DATASET_VERSION_NOT_FOUND', 'The dataset version could not be found in this workspace.', 404);
+  return version;
+}
+
+export async function inspectDataset(workspacePath: string, dataset: DatasetRef) {
+  const { datasets } = await getWorkspaceContents(workspacePath);
+  const version = findDatasetVersion(datasets, dataset);
+  return { version, profile: await getDatasetProfile(workspacePath, dataset) };
+}
+
 export function registerPipeline(workspacePath: string, input: PipelineInput) {
   return post(studioRoutes.registerPipeline, { workspacePath: resolve(workspacePath), ...input }, pipelineRevisionSchema);
 }
@@ -285,9 +301,33 @@ async function readStringReply(path: string, body: unknown, field: string): Prom
   return member;
 }
 
-export async function issueAgentToken(workspacePath: string): Promise<{ token: string }> {
+export async function issueAgentToken(workspacePath: string, piSessionId?: string): Promise<{ token: string }> {
   operatorOnly();
-  return { token: await readStringReply(studioRoutes.agentToken, { workspacePath: resolve(workspacePath) }, 'token') };
+  return { token: await readStringReply(studioRoutes.agentToken, { workspacePath: resolve(workspacePath), piSessionId }, 'token') };
+}
+
+function piSessionInput(workspacePath: string, sessionId: string) {
+  if (!agentToken()) throw new AppError('UNAUTHORIZED', 'Set DG_AGENT_TOKEN to a grant bound to this Pi session.', 401);
+  return parseInput(piSessionInputSchema, { workspacePath: resolve(workspacePath), sessionId });
+}
+
+export function attachPiSession(workspacePath: string, sessionId: string) {
+  return post(feedbackRoutes.attach, piSessionInput(workspacePath, sessionId), piSessionSchema);
+}
+
+export function submitFeedback(workspacePath: string, sessionId: string, draft: FeedbackDraft) {
+  operatorOnly();
+  const session = parseInput(piSessionInputSchema, { workspacePath: resolve(workspacePath), sessionId });
+  return post(feedbackRoutes.submit, { ...session, ...parseInput(feedbackDraftSchema, draft) }, feedbackSchema);
+}
+
+export function getFeedbackInbox(workspacePath: string, sessionId: string) {
+  return post(feedbackRoutes.inbox, piSessionInput(workspacePath, sessionId), feedbackInboxSchema);
+}
+
+export function markFeedbackRead(workspacePath: string, sessionId: string, feedbackId: string) {
+  const session = piSessionInput(workspacePath, sessionId);
+  return post(feedbackRoutes.read, parseInput(feedbackReadSchema, { ...session, feedbackId }), feedbackSchema);
 }
 
 export async function launchStudio(workspacePath?: string): Promise<{ url: string }> {
@@ -307,4 +347,42 @@ export async function studioAddress(workspacePath: string, view: string, id: str
   if (versionId !== undefined) url.searchParams.set('version', versionId);
   if (revision !== undefined) url.searchParams.set('revision', String(revision));
   return url.href;
+}
+
+export async function resourceLink(workspacePath: string, reference: ExactResource): Promise<{ uri: string; url: string }> {
+  const resource = parseInput(exactResourceSchema, reference);
+  const { kind } = resource;
+  const id = resource.id.toLowerCase();
+  const contents = await getWorkspaceContents(workspacePath);
+  const versionId = 'versionId' in resource ? resource.versionId.toLowerCase() : undefined;
+  const revision = 'revision' in resource ? resource.revision : undefined;
+  let exists: boolean;
+  switch (kind) {
+    case 'dataset':
+      findDatasetVersion(contents.datasets, { datasetId: id, versionId: resource.versionId });
+      exists = true;
+      break;
+    case 'pipeline':
+      exists = contents.pipelines.some(item => item.id === id && item.revision === revision);
+      break;
+    case 'query':
+      exists = contents.queries.some(item => item.id === id && item.revision === revision);
+      break;
+    case 'run':
+      exists = contents.runs.some(item => item.id === id);
+      break;
+    case 'asset':
+      exists = contents.exports.some(item => item.manifest.id === id) || contents.imports.some(item => item.assetId === id);
+      break;
+  }
+  if (!exists) throw new AppError('NOT_FOUND', 'The requested resource is absent from this workspace.', 404);
+  return formatResourceLink(contents.workspace, kind, id, versionId, revision);
+}
+
+export async function formatResourceLink(workspace: Workspace, kind: ExactResource['kind'], id: string, versionId?: string, revision?: number) {
+  const uri = new URL(`open-data://workspace/${workspace.id}/${kind}/${id}`);
+  if (versionId) uri.searchParams.set('version', versionId);
+  if (revision !== undefined) uri.searchParams.set('revision', String(revision));
+  const view = kind === 'query' ? 'queries' : `${kind}s`;
+  return { uri: uri.href, url: await studioAddress(workspace.path, view, id, versionId, revision) };
 }
