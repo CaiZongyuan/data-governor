@@ -47,7 +47,8 @@ const help = `Data Governor
 
 The default --workspace is the current directory. Use --json for machine-readable
 output. DG_HOME selects the daemon state directory. DG_AGENT_TOKEN supplies a
-workspace-scoped Agent credential.`;
+workspace-scoped Agent credential. DG_DUCKLAKE_EXTENSION enables managed writes
+when the Daemon starts with the verified Windows x64 extension file.`;
 
 function usage(message: string): never {
   throw new AppError('INVALID_ARGUMENT', message);

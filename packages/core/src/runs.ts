@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { AppError, datasetVersionSchema, qualityReportSchema, runSchema } from '@data-governor/protocol';
-import type { DatasetVersion, PipelineRevision, QualityReport, Run, StartRunInput } from '@data-governor/protocol';
+import { AppError, datasetVersionSchema, duckLakeSnapshotIdSchema, qualityReportSchema, runSchema } from '@data-governor/protocol';
+import type { DatasetVersion, DuckLakeBacking, DuckLakeCommit, PipelineRevision, QualityReport, Run, StartRunInput } from '@data-governor/protocol';
 import type { LocalStorage } from '@data-governor/storage';
 import { computeUnavailable } from './compute.ts';
-import type { CatalogCompute } from './compute.ts';
+import type { CatalogCompute, ManagedTables } from './compute.ts';
 import { transaction } from './database.ts';
 import type { WorkspaceSession } from './workspace.ts';
 
 type RunCatalog = Pick<WorkspaceSession, 'workspace' | 'getPipeline' | 'currentVersion' | 'resolveDatasetVersion' | 'insertDatasetVersion'>;
+type ApprovalIntent = DuckLakeCommit & { candidateBytes: number; approvedBy: string };
+type Fingerprint = Pick<DatasetVersion, 'sha256' | 'bytes'>;
 
 function validateReport(value: QualityReport, contract: PipelineRevision['contract']): QualityReport {
   const report = qualityReportSchema.parse(value);
@@ -32,17 +34,26 @@ function interrupted(run: Run): Run {
   } };
 }
 
+function requireTargetStorage(head: DatasetVersion | undefined, managed: boolean): void {
+  if (head?.backing && !managed) {
+    throw new AppError('DUCKLAKE_TARGET_REQUIRES_OPT_IN', 'The target Dataset requires a Pipeline output with DuckLake storage enabled.', 409);
+  }
+}
+
 export class RunStore {
   readonly #db: DatabaseSync;
   readonly #storage: LocalStorage;
   readonly #catalog: RunCatalog;
+  readonly #tables?: ManagedTables;
   readonly #executions = new Map<string, AbortController>();
   readonly #approvals = new Map<string, Promise<Run>>();
+  #approvalTail = Promise.resolve();
 
-  constructor(db: DatabaseSync, storage: LocalStorage, catalog: RunCatalog) {
+  constructor(db: DatabaseSync, storage: LocalStorage, catalog: RunCatalog, tables?: ManagedTables) {
     this.#db = db;
     this.#storage = storage;
     this.#catalog = catalog;
+    this.#tables = tables;
   }
 
   start(input: StartRunInput, compute: CatalogCompute, shutdown: AbortSignal): { run: Run; task?: Promise<void> } {
@@ -57,11 +68,14 @@ export class RunStore {
 
     if (!compute.transformDataset || !compute.verifyDataset) throw computeUnavailable();
     const { pipeline, derivedDatasetId } = this.#catalog.getPipeline(input.pipelineId, input.revision);
+    if (pipeline.output.storage === 'ducklake') this.#managedTables();
     const targetDatasetId = pipeline.output.kind === 'existing' ? pipeline.output.datasetId : derivedDatasetId;
     if (!targetDatasetId) throw new Error('A derived Dataset identity is missing.');
+    const head = this.#catalog.currentVersion(targetDatasetId);
+    requireTargetStorage(head, pipeline.output.storage === 'ducklake');
     const run: Run = {
       id: randomUUID(), pipelineId: pipeline.id, revision: pipeline.revision, input: pipeline.input,
-      targetDatasetId, targetVersionId: this.#catalog.currentVersion(targetDatasetId)?.id ?? null,
+      targetDatasetId, targetVersionId: head?.id ?? null,
       authorizedBy: input.authorizedBy, createdAt: new Date().toISOString(), status: 'running',
     };
     const candidateId = randomUUID();
@@ -95,7 +109,8 @@ export class RunStore {
   async cancel(id: string): Promise<Run> {
     const run = this.get(id);
     if (run.status === 'cancelled') return run;
-    if (this.#approvals.has(id) || !['running', 'validating', 'awaiting_approval'].includes(run.status)) {
+    if (this.#approvals.has(id) || this.#pendingIntent()?.runId === id ||
+        !['running', 'validating', 'awaiting_approval'].includes(run.status)) {
       throw new AppError('RUN_NOT_CANCELLABLE', 'The Run cannot be cancelled in its current state.', 409);
     }
     const cancelled: Run = { ...run, status: 'cancelled' };
@@ -109,7 +124,8 @@ export class RunStore {
   async approve(id: string, approvedBy: string): Promise<Run> {
     const pending = this.#approvals.get(id);
     if (pending) return pending;
-    const approval = this.#publish(id, approvedBy);
+    const approval = this.#approvalTail.then(() => this.#publish(id, approvedBy));
+    this.#approvalTail = approval.then(() => {}, () => {});
     this.#approvals.set(id, approval);
     try {
       return await approval;
@@ -119,6 +135,11 @@ export class RunStore {
   }
 
   async recover(): Promise<void> {
+    const pending = this.#pendingIntent();
+    if (pending && this.#tables) {
+      // Leave inconclusive evidence pending so the Workspace can still serve other datasets.
+      await this.#reconcile(pending).catch(() => {});
+    }
     const rows = this.#db.prepare('SELECT snapshot, candidate_id FROM runs WHERE candidate_id IS NOT NULL').all();
     for (const row of rows) {
       let run = runSchema.parse(JSON.parse(String(row.snapshot)));
@@ -172,8 +193,7 @@ export class RunStore {
   }
 
   async #publish(id: string, approvedBy: string): Promise<Run> {
-    const row = this.#row(id);
-    const run = runSchema.parse(JSON.parse(String(row.snapshot)));
+    let run = this.get(id);
     if (run.status === 'succeeded') return run;
     if (run.status === 'conflicted') {
       throw new AppError('TARGET_VERSION_CONFLICT', run.error?.message ?? 'The target Dataset head has changed.', 409);
@@ -182,11 +202,26 @@ export class RunStore {
       throw new AppError('RUN_NOT_APPROVABLE', 'Only a verified candidate awaiting approval can be published.', 409);
     }
 
-    const candidateId = datasetVersionSchema.shape.id.parse(row.candidate_id);
     const { pipeline } = this.#catalog.getPipeline(run.pipelineId, run.revision);
-    const fingerprint = await this.#storage.fingerprintStagedParquet(candidateId);
-    if (fingerprint.sha256 !== row.candidate_sha256 || fingerprint.bytes !== row.candidate_bytes) {
-      throw new AppError('CANDIDATE_CHANGED', 'The candidate no longer matches its verified fingerprint.', 409);
+    const managed = pipeline.output.storage === 'ducklake';
+    const pending = this.#pendingIntent();
+    if (pending && (managed || pending.datasetId === run.targetDatasetId)) {
+      await this.#reconcile(pending);
+      run = this.get(id);
+      if (run.status === 'succeeded') return run;
+    }
+
+    const head = this.#catalog.currentVersion(run.targetDatasetId);
+    const row = this.#row(id);
+    const candidateId = datasetVersionSchema.shape.id.parse(row.candidate_id);
+    const fingerprint = await this.#verifiedCandidate(candidateId, row.candidate_sha256, row.candidate_bytes);
+    if ((head?.id ?? null) !== run.targetVersionId) {
+      const conflict = this.#recordConflict(run, approvedBy, head);
+      throw new AppError('TARGET_VERSION_CONFLICT', conflict.error!.message, 409);
+    }
+    requireTargetStorage(head, managed);
+    if (managed) {
+      return this.#publishManaged(this.#managedTables(), run, approvedBy, candidateId, fingerprint, head?.backing);
     }
 
     await this.#storage.discardPublication(candidateId);
@@ -196,30 +231,148 @@ export class RunStore {
       settled = transaction(this.#db, () => {
         const head = this.#catalog.currentVersion(run.targetDatasetId);
         if ((head?.id ?? null) !== run.targetVersionId) {
-          const conflict: Run = { ...run, approvedBy, status: 'conflicted', error: {
-            code: 'TARGET_VERSION_CONFLICT',
-            message: `The target Dataset head changed from ${run.targetVersionId ?? 'empty'} to ${head?.id ?? 'empty'}.`,
-            retryable: false,
-          } };
-          this.#save(conflict);
-          return conflict;
+          return this.#recordConflict(run, approvedBy, head);
         }
-        const output: DatasetVersion = datasetVersionSchema.parse({
-          workspaceId: this.#catalog.workspace.id, datasetId: run.targetDatasetId, id: candidateId,
-          version: (head?.version ?? 0) + 1, name: head?.name ?? (pipeline.output.kind === 'new' ? pipeline.output.name : undefined),
-          sourcePath: `run:${run.id}`, ...fingerprint, createdAt: new Date().toISOString(),
-        });
-        this.#catalog.insertDatasetVersion(output);
-        const committed: Run = { ...run, approvedBy, output, status: 'succeeded' };
-        this.#db.prepare('UPDATE runs SET snapshot = ?, output_version_id = ? WHERE id = ?')
-          .run(JSON.stringify(committed), output.id, id);
-        return committed;
+        return this.#recordOutput(run, approvedBy, candidateId, fingerprint, head);
       });
     } finally {
       if (!this.#db.isTransaction) await this.#settleCandidate(this.get(id), candidateId).catch(() => {});
     }
     if (settled.status === 'conflicted') throw new AppError('TARGET_VERSION_CONFLICT', settled.error!.message, 409);
     return settled;
+  }
+
+  async #verifiedCandidate(id: string, sha256: unknown, bytes: unknown): Promise<Fingerprint> {
+    const fingerprint = await this.#storage.fingerprintStagedParquet(id);
+    if (fingerprint.sha256 !== sha256 || fingerprint.bytes !== bytes) {
+      throw new AppError('CANDIDATE_CHANGED', 'The candidate no longer matches its verified fingerprint.', 409);
+    }
+    return fingerprint;
+  }
+
+  #managedTables(): ManagedTables {
+    if (!this.#tables) throw new AppError('DUCKLAKE_DISABLED', 'The Daemon operator must enable managed DuckLake tables.', 503);
+    return this.#tables;
+  }
+
+  #pendingIntent(): ApprovalIntent | undefined {
+    const row = this.#db.prepare('SELECT * FROM ducklake_approval_intent WHERE singleton = 1').get();
+    if (!row) return;
+    return {
+      runId: runSchema.shape.id.parse(row.run_id),
+      datasetId: datasetVersionSchema.shape.datasetId.parse(row.dataset_id),
+      candidateId: datasetVersionSchema.shape.id.parse(row.candidate_id),
+      candidateSha256: datasetVersionSchema.shape.sha256.parse(row.candidate_sha256),
+      candidateBytes: datasetVersionSchema.shape.bytes.parse(row.candidate_bytes),
+      baseSnapshot: duckLakeSnapshotIdSchema.parse(row.base_snapshot),
+      approvedBy: runSchema.shape.approvedBy.unwrap().parse(row.approved_by),
+    };
+  }
+
+  async #publishManaged(tables: ManagedTables, run: Run, approvedBy: string, candidateId: string,
+    fingerprint: Fingerprint, previous?: DuckLakeBacking): Promise<Run> {
+    const workspace = this.#catalog.workspace;
+    const latest = this.#db.prepare('SELECT snapshot_id FROM ducklake_backings ORDER BY length(snapshot_id) DESC, snapshot_id DESC LIMIT 1').get();
+    const baseSnapshot = duckLakeSnapshotIdSchema.parse(await tables.prepare(workspace, Boolean(latest)));
+    if (baseSnapshot !== (latest?.snapshot_id ?? '1')) {
+      throw new AppError('DUCKLAKE_RECONCILIATION_REQUIRED', 'The managed catalog head differs from the last published snapshot.', 409, true);
+    }
+    const intent = {
+      runId: run.id, datasetId: run.targetDatasetId, candidateId, candidateSha256: fingerprint.sha256,
+      candidateBytes: fingerprint.bytes, baseSnapshot, approvedBy,
+    };
+    transaction(this.#db, () => {
+      this.#db.prepare(`INSERT INTO ducklake_approval_intent
+        (singleton, run_id, dataset_id, candidate_id, candidate_sha256, candidate_bytes, base_snapshot, approved_by)
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(run.id, intent.datasetId, candidateId, fingerprint.sha256, fingerprint.bytes, baseSnapshot, approvedBy);
+      this.#save({ ...run, error: {
+        code: 'DUCKLAKE_APPROVAL_PENDING', message: 'The managed commit is pending. Retry approval to reconcile it.', retryable: true,
+      } });
+    });
+    try {
+      await tables.commit(workspace, intent, this.#storage.stagedParquetPath(candidateId), previous);
+    } catch (error) {
+      const recovered = await this.#reconcile(intent).catch(() => undefined);
+      if (recovered) return recovered;
+      throw error;
+    }
+    const committed = await this.#reconcile(intent);
+    if (!committed) throw new AppError('DUCKLAKE_COMMIT_MISSING', 'DuckLake did not record the approved candidate.', 500, true);
+    return committed;
+  }
+
+  async #reconcile(intent: ApprovalIntent): Promise<Run | undefined> {
+    const tables = this.#managedTables();
+    try {
+      return await this.#settleManaged(tables, intent);
+    } catch (error) {
+      const run = this.get(intent.runId);
+      if (run.status === 'awaiting_approval') {
+        const message = error instanceof AppError ? error.message : 'The managed commit could not be verified or published. Retry approval to reconcile it.';
+        this.#save({ ...run, error: { code: 'DUCKLAKE_RECONCILIATION_REQUIRED', message, retryable: true } });
+      }
+      throw error;
+    }
+  }
+
+  async #settleManaged(tables: ManagedTables, intent: ApprovalIntent): Promise<Run | undefined> {
+    const { runId, candidateId } = intent;
+    const run = this.get(runId);
+    const head = this.#catalog.currentVersion(intent.datasetId);
+    const row = this.#row(runId);
+    if (run.status !== 'awaiting_approval' || !run.report?.passed || intent.datasetId !== run.targetDatasetId ||
+        row.candidate_id !== candidateId || row.candidate_sha256 !== intent.candidateSha256 ||
+        row.candidate_bytes !== intent.candidateBytes || (head?.id ?? null) !== run.targetVersionId) {
+      throw new AppError('DUCKLAKE_RECONCILIATION_REQUIRED', 'The managed intent no longer matches the approved candidate or Dataset head.', 409, true);
+    }
+
+    await this.#storage.settleImport(candidateId, false, 'snapshot');
+    const backing = await tables.reconcile(this.#catalog.workspace, intent, this.#storage.stagedParquetPath(candidateId),
+      this.#storage.stagedParquetPath(candidateId, 'snapshot'));
+    if (!backing) {
+      transaction(this.#db, () => {
+        this.#save({ ...run, error: undefined });
+        this.#db.prepare('DELETE FROM ducklake_approval_intent WHERE run_id = ?').run(runId);
+      });
+      return;
+    }
+
+    await this.#verifiedCandidate(candidateId, intent.candidateSha256, intent.candidateBytes);
+    const fingerprint = await this.#storage.fingerprintStagedParquet(candidateId, undefined, 'snapshot');
+    await this.#storage.publishParquet(candidateId, 'snapshot');
+    const committed = transaction(this.#db, () => {
+      const output = this.#recordOutput(run, intent.approvedBy, candidateId, fingerprint, head, backing);
+      this.#db.prepare('DELETE FROM ducklake_approval_intent WHERE run_id = ?').run(runId);
+      return output;
+    });
+    await this.#settleCandidate(committed, candidateId).catch(() => {});
+    return committed;
+  }
+
+  #recordOutput(run: Run, approvedBy: string, id: string, fingerprint: Fingerprint, head?: DatasetVersion, backing?: DuckLakeBacking): Run {
+    const { pipeline } = this.#catalog.getPipeline(run.pipelineId, run.revision);
+    const output = datasetVersionSchema.parse({
+      workspaceId: this.#catalog.workspace.id, datasetId: run.targetDatasetId, id,
+      version: (head?.version ?? 0) + 1, name: head?.name ?? (pipeline.output.kind === 'new' ? pipeline.output.name : undefined),
+      sourcePath: `run:${run.id}`, ...fingerprint, createdAt: new Date().toISOString(), ...(backing && { backing }),
+    });
+    this.#catalog.insertDatasetVersion(output);
+    const { error: _error, ...reviewed } = run;
+    const committed: Run = { ...reviewed, approvedBy, output, status: 'succeeded' };
+    this.#db.prepare('UPDATE runs SET snapshot = ?, output_version_id = ? WHERE id = ?')
+      .run(JSON.stringify(committed), output.id, run.id);
+    return committed;
+  }
+
+  #recordConflict(run: Run, approvedBy: string, head?: DatasetVersion): Run {
+    const conflict: Run = { ...run, approvedBy, status: 'conflicted', error: {
+      code: 'TARGET_VERSION_CONFLICT',
+      message: `The target Dataset head changed from ${run.targetVersionId ?? 'empty'} to ${head?.id ?? 'empty'}.`,
+      retryable: false,
+    } };
+    this.#save(conflict);
+    return conflict;
   }
 
   #row(id: string) {
@@ -237,6 +390,7 @@ export class RunStore {
       await this.#storage.discardPublication(id);
       return;
     }
+    if (run.output?.backing) await this.#storage.settleImport(id, true, 'snapshot');
     await this.#storage.settleImport(id, run.status === 'succeeded');
     this.#db.prepare('UPDATE runs SET candidate_id = NULL WHERE id = ?').run(run.id);
   }

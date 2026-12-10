@@ -53,7 +53,8 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
   }
   const source = data.datasets.find(dataset => dataset.id === sourceId);
   const input = source ? { datasetId: source.datasetId, versionId: source.id } : registered?.input.versionId === sourceId ? registered.input : null;
-  const output = kind === 'existing' ? { kind, datasetId: targetId } : { kind, name: targetName.trim() };
+  const storage = initial?.output.storage ? { storage: initial.output.storage } : {};
+  const output = kind === 'existing' ? { kind, datasetId: targetId, ...storage } : { kind, name: targetName.trim(), ...storage };
   const currentTarget = output.kind === 'existing' ? latestTargets.get(output.datasetId) : undefined;
   const revisionLabel = registered ? `已登记 r${registered.revision}` : '流程草稿';
   const catalogRevisions = data.pipelines.filter(item => item.id === registered?.id);
@@ -178,6 +179,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
             ['流程修订', <code>{registered.name} @ r{registered.revision}</code>],
             ['输入版本', <code>{referenceLabel(data.datasets, registered.input)}</code>],
             ['输出目标', registered.output.kind === 'new' ? registered.output.name : currentTarget ? datasetLabel(currentTarget) : registered.output.datasetId],
+            ...(registered.output.storage ? [['存储', 'DuckLake'] as [string, string]] : []),
             ['质量规则', `${registered.contract.length} 条`],
           ]} />
           <p className="wb-help">运行开始时记录目标数据集的当前版本。通过质量检查后，候选结果等待人工批准。</p>

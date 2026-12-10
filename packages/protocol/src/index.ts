@@ -23,6 +23,22 @@ export const importInputSchema = z.strictObject({
   name: name.optional(),
 });
 
+export const duckLakeSnapshotIdSchema = z.string().regex(/^(0|[1-9][0-9]{0,19})$/)
+  .refine(value => value.length < 20 || value <= '18446744073709551615', 'Invalid DuckLake snapshot ID');
+export const duckLakeBackingSchema = z.strictObject({
+  kind: z.literal('ducklake'), catalogId: id, schema: z.literal('main'),
+  table: z.string().regex(/^dataset_[0-9a-f]{32}$/), snapshotId: duckLakeSnapshotIdSchema,
+});
+export type DuckLakeBacking = z.infer<typeof duckLakeBackingSchema>;
+
+export type DuckLakeCommit = {
+  runId: string;
+  candidateId: string;
+  candidateSha256: string;
+  datasetId: string;
+  baseSnapshot: string;
+};
+
 export const datasetVersionSchema = z.strictObject({
   workspaceId: id,
   datasetId: id,
@@ -33,6 +49,7 @@ export const datasetVersionSchema = z.strictObject({
   sha256: z.hash('sha256'),
   bytes: z.number().int().nonnegative(),
   createdAt: z.iso.datetime(),
+  backing: duckLakeBackingSchema.optional(),
 });
 
 export const queryInputSchema = z.strictObject({
@@ -117,8 +134,8 @@ export const profileSchema = z.strictObject({
 });
 
 const outputSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('existing'), datasetId: id }),
-  z.strictObject({ kind: z.literal('new'), name }),
+  z.strictObject({ kind: z.literal('existing'), datasetId: id, storage: z.literal('ducklake').optional() }),
+  z.strictObject({ kind: z.literal('new'), name, storage: z.literal('ducklake').optional() }),
 ]);
 const sqlInput = queryInputSchema.pick({ sql: true, parameters: true });
 export const pipelineInputSchema = sqlInput.extend({
@@ -146,7 +163,7 @@ export const assetRightsSchema = z.strictObject({
 });
 export const assetManifestSchema = z.strictObject({
   schemaVersion: z.literal(1), id, createdAt: z.iso.datetime(), approvedBy: name,
-  data: datasetVersionSchema.omit({ sourcePath: true }).extend({ file: z.literal('data.parquet') }),
+  data: datasetVersionSchema.omit({ sourcePath: true, backing: true }).extend({ file: z.literal('data.parquet') }),
   schema: z.array(columnSchema).min(1),
   lineage: z.strictObject({ runId: id, pipelineId: id, revision, input: datasetRefSchema }),
   contract: contractSchema, report: qualityReportSchema, query: savedQuerySchema, rights: assetRightsSchema,

@@ -8,6 +8,7 @@ import { AppError, datasetVersionSchema } from '@data-governor/protocol';
 
 const parquetMagic = Buffer.from('PAR1');
 const parquetEnvelopeBytes = 12;
+type StagedParquet = 'candidate' | 'snapshot';
 
 async function statIfPresent(path: string) {
   try {
@@ -179,13 +180,13 @@ export class LocalStorage {
     }
   }
 
-  async publishParquet(id: string): Promise<void> {
+  async publishParquet(id: string, kind?: StagedParquet): Promise<void> {
     // An atomic hard link publishes the flushed copy and refuses to replace an existing object.
-    await link(this.stagedParquetPath(id), this.#objectPath(id));
+    await link(this.stagedParquetPath(id, kind), this.#objectPath(id));
   }
 
-  async fingerprintStagedParquet(id: string, signal?: AbortSignal): Promise<{ sha256: string; bytes: number }> {
-    const path = this.stagedParquetPath(id);
+  async fingerprintStagedParquet(id: string, signal?: AbortSignal, kind?: StagedParquet): Promise<{ sha256: string; bytes: number }> {
+    const path = this.stagedParquetPath(id, kind);
     if (!(await statIfPresent(path))?.isFile()) throw invalidParquet();
     const file = await open(path, 'r+');
     try {
@@ -211,8 +212,8 @@ export class LocalStorage {
     }
   }
 
-  async discardPublication(id: string): Promise<void> {
-    const staged = await statIfPresent(this.stagedParquetPath(id));
+  async discardPublication(id: string, kind?: StagedParquet): Promise<void> {
+    const staged = await statIfPresent(this.stagedParquetPath(id, kind));
     const objectPath = this.#objectPath(id);
     const object = await statIfPresent(objectPath);
     // The staging link identifies the object owned by this operation after a process crash.
@@ -221,9 +222,9 @@ export class LocalStorage {
     }
   }
 
-  async settleImport(id: string, committed: boolean): Promise<void> {
-    if (!committed) await this.discardPublication(id);
-    await unlinkIfPresent(this.stagedParquetPath(id));
+  async settleImport(id: string, committed: boolean, kind?: StagedParquet): Promise<void> {
+    if (!committed) await this.discardPublication(id, kind);
+    await unlinkIfPresent(this.stagedParquetPath(id, kind));
   }
 
   async resolveParquet(id: string, bytes: number): Promise<string> {
@@ -235,8 +236,9 @@ export class LocalStorage {
     return path;
   }
 
-  stagedParquetPath(id: string): string {
-    return join(this.#imports, parquetFilename(id));
+  stagedParquetPath(id: string, kind: StagedParquet = 'candidate'): string {
+    const filename = parquetFilename(id);
+    return join(this.#imports, kind === 'snapshot' ? `snapshot-${filename}` : filename);
   }
 
   #objectPath(id: string): string {

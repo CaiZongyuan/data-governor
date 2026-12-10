@@ -162,7 +162,7 @@ export async function exportAsset(catalog: Pick<AssetCatalog, 'getAssetExportSou
   if (await statIfPresent(destination)) throw destinationExists();
 
   const source = await catalog.getAssetExportSource(input.workspacePath, input.queryId, input.revision);
-  const { sourcePath: _sourcePath, ...version } = source.version;
+  const { sourcePath: _sourcePath, backing: _backing, ...version } = source.version;
   const manifest = parseManifest({
     schemaVersion: 1,
     id: randomUUID(),

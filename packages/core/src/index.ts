@@ -18,7 +18,7 @@ import type { SavedDashboard, SaveDashboardInput } from '@data-governor/protocol
 import { assetReleaseSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { computeUnavailable } from './compute.ts';
-import type { CatalogCompute } from './compute.ts';
+import type { CatalogCompute, ManagedTables } from './compute.ts';
 import { WorkspaceSession } from './workspace.ts';
 
 export type { CatalogCompute } from './compute.ts';
@@ -48,14 +48,16 @@ async function workspaceRoot(path: string, create: boolean): Promise<string> {
 export class Catalog {
   readonly #workspaces = new Map<string, WorkspaceSession | Promise<WorkspaceSession>>();
   readonly #compute: CatalogCompute;
+  readonly #tables?: ManagedTables;
   readonly #shutdown = new AbortController();
   #drained: Promise<void> | undefined;
   #resolveDrain: (() => void) | undefined;
   #active = 0;
   #closed = false;
 
-  constructor(compute: CatalogCompute = {}) {
+  constructor(compute: CatalogCompute = {}, tables?: ManagedTables) {
     this.#compute = compute;
+    this.#tables = tables;
   }
 
   async createWorkspace(path: string): Promise<Workspace> {
@@ -318,7 +320,7 @@ export class Catalog {
       }
     }
 
-    const opening = WorkspaceSession.open(root, create);
+    const opening = WorkspaceSession.open(root, create, this.#tables);
     this.#workspaces.set(root, opening);
     try {
       const session = await opening;

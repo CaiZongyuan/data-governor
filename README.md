@@ -109,6 +109,10 @@ pnpm verify:governance
 
 导出以 `manifest.json` 为提交标记。进程在写入清单前被强制结束时，接收端会拒绝该目录，操作者可以用新的目标路径重新导出。若进程在写入清单后、登记资产前退出，接收方仍可直接从完整目录导入。需要通过 Agent 下载时，可从原 Query 修订重新批准导出到新目录。
 
+## 可选 DuckLake 托管表
+
+Windows x64 操作者可启用固定版本的 DuckLake 扩展，再为特定 Pipeline 输出选择托管表。审批提交后，数据版本仍可用于 SQL、Dashboard 和 Asset。默认输出采用 Parquet。 [启用步骤与 Windows 验收](docs/ducklake.md)
+
 ## P0 基础依赖与参考版本
 
 Windows 运行时采用 Node.js `24.18.0`，其内置 SQLite 版本为 `3.53.1`。SQL 使用 DuckDB Neo `1.4.5-r.1` LTS，服务使用 Hono `4.13.24` 和 `@hono/node-server` `1.19.19`，契约使用 Zod `4.6.7`。DuckDB Neo、Hono 及 Zod 使用 MIT 许可。 [DuckDB Neo](https://www.npmjs.com/package/@duckdb/node-api/v/1.4.5-r.1) · [Hono](https://www.npmjs.com/package/hono/v/4.13.24) · [Zod](https://www.npmjs.com/package/zod/v/4.6.7)

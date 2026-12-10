@@ -1,5 +1,13 @@
 import { AppError } from '@data-governor/protocol';
-import type { DatasetProfile, Parameter, QualityReport, QualityRule, QueryInput, QueryResult } from '@data-governor/protocol';
+import type {
+  DatasetProfile, DuckLakeBacking, DuckLakeCommit, Parameter, QualityReport, QualityRule, QueryInput, QueryResult, Workspace,
+} from '@data-governor/protocol';
+
+export interface ManagedTables {
+  prepare(workspace: Workspace, existingCatalog: boolean): Promise<string>;
+  commit(workspace: Workspace, intent: DuckLakeCommit, candidatePath: string, previous?: DuckLakeBacking): Promise<void>;
+  reconcile(workspace: Workspace, intent: DuckLakeCommit, candidatePath: string, snapshotPath: string): Promise<DuckLakeBacking | null>;
+}
 
 export interface CatalogCompute {
   transformDataset?(input: {

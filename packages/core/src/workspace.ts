@@ -10,6 +10,7 @@ import type { Feedback, FeedbackDraft, PiSession } from '@data-governor/protocol
 import { assetReleaseSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { LocalStorage } from '@data-governor/storage';
+import type { ManagedTables } from './compute.ts';
 import { transaction } from './database.ts';
 import { RunStore } from './runs.ts';
 
@@ -96,16 +97,36 @@ const migrations = [
   ) STRICT;
   CREATE INDEX feedback_pending ON feedback (session_id) WHERE read_at IS NULL;`,
   `CREATE INDEX dashboard_workspace ON resources (workspace_id) WHERE kind = 'dashboard';`,
+  `CREATE TABLE ducklake_backings (
+    version_id TEXT PRIMARY KEY REFERENCES dataset_versions(id),
+    catalog_id TEXT NOT NULL REFERENCES workspaces(id),
+    schema_name TEXT NOT NULL CHECK (schema_name = 'main'),
+    table_name TEXT NOT NULL,
+    snapshot_id TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE ducklake_approval_intent (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    run_id TEXT NOT NULL UNIQUE REFERENCES runs(id),
+    dataset_id TEXT NOT NULL,
+    candidate_id TEXT NOT NULL,
+    candidate_sha256 TEXT NOT NULL,
+    candidate_bytes INTEGER NOT NULL,
+    base_snapshot TEXT NOT NULL,
+    approved_by TEXT NOT NULL
+  ) STRICT;`,
 ];
 
 const inboxPageSize = 20;
 
 const datasetVersionRows = `
   SELECT r.workspace_id AS workspaceId, r.id AS datasetId, v.id, v.version, r.name,
-         s.path AS sourcePath, v.sha256, v.bytes, v.created_at AS createdAt
+         s.path AS sourcePath, v.sha256, v.bytes, v.created_at AS createdAt,
+         CASE WHEN b.version_id IS NOT NULL THEN json_object('kind', 'ducklake', 'catalogId', b.catalog_id,
+           'schema', b.schema_name, 'table', b.table_name, 'snapshotId', b.snapshot_id) END AS backing
   FROM dataset_versions AS v
   JOIN resources AS r ON r.id = v.dataset_id
   JOIN sources AS s ON s.id = v.source_id AND s.workspace_id = r.workspace_id
+  LEFT JOIN ducklake_backings AS b ON b.version_id = v.id
   WHERE r.workspace_id = ? AND r.kind = 'dataset'
 `;
 
@@ -116,6 +137,10 @@ const assetImportRows = `
 
 function readAssetRelease(row: Record<string, SQLOutputValue>): AssetRelease {
   return assetReleaseSchema.parse({ manifest: JSON.parse(String(row.manifest)), directory: row.directory });
+}
+
+function readDatasetVersion({ backing, ...row }: Record<string, SQLOutputValue>): DatasetVersion {
+  return datasetVersionSchema.parse(backing === null ? row : { ...row, backing: JSON.parse(String(backing)) });
 }
 
 async function migrate(db: DatabaseSync, path: string): Promise<void> {
@@ -157,15 +182,15 @@ export class WorkspaceSession {
   readonly #db: DatabaseSync;
   readonly #lock: DatabaseSync;
 
-  private constructor(workspace: Workspace, storage: LocalStorage, db: DatabaseSync, lock: DatabaseSync) {
+  private constructor(workspace: Workspace, storage: LocalStorage, db: DatabaseSync, lock: DatabaseSync, tables?: ManagedTables) {
     this.#workspace = workspace;
     this.#storage = storage;
     this.#db = db;
     this.#lock = lock;
-    this.runs = new RunStore(db, storage, this);
+    this.runs = new RunStore(db, storage, this, tables);
   }
 
-  static async open(path: string, create: boolean): Promise<WorkspaceSession> {
+  static async open(path: string, create: boolean, tables?: ManagedTables): Promise<WorkspaceSession> {
     const storage = new LocalStorage(path);
     await storage.prepareCatalog(create);
     const lock = acquireWriter(storage.lockPath);
@@ -190,7 +215,7 @@ export class WorkspaceSession {
       }
       await storage.ensureWorkspaceManifest(workspace.id);
 
-      const session = new WorkspaceSession(workspace, storage, db, lock);
+      const session = new WorkspaceSession(workspace, storage, db, lock, tables);
       for (const row of db.prepare('SELECT version_id FROM import_intents').all()) {
         await session.#settleImport(datasetVersionSchema.shape.id.parse(row.version_id));
       }
@@ -262,7 +287,7 @@ export class WorkspaceSession {
   contents(): WorkspaceContents {
     // The synchronous reads share the Workspace session's held writer lock.
     const datasets = this.#db.prepare(`${datasetVersionRows} ORDER BY r.rowid, v.version DESC`)
-      .all(this.#workspace.id).map(row => datasetVersionSchema.parse(row));
+      .all(this.#workspace.id).map(readDatasetVersion);
     const revisions = this.#db.prepare(`
       SELECT r.kind, d.snapshot FROM resource_revisions AS d JOIN resources AS r ON r.id = d.resource_id
       WHERE r.workspace_id = ? AND r.kind IN ('pipeline', 'query') ORDER BY r.rowid, d.revision DESC
@@ -441,6 +466,11 @@ export class WorkspaceSession {
       INSERT INTO dataset_versions (id, dataset_id, source_id, version, sha256, bytes, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(version.id, version.datasetId, sourceId, version.version, version.sha256, version.bytes, version.createdAt);
+    if (version.backing) {
+      const { catalogId, schema, table, snapshotId } = version.backing;
+      this.#db.prepare(`INSERT INTO ducklake_backings (version_id, catalog_id, schema_name, table_name, snapshot_id)
+        VALUES (?, ?, ?, ?, ?)`).run(version.id, catalogId, schema, table, snapshotId);
+    }
   }
 
   close(): void {
@@ -456,7 +486,7 @@ export class WorkspaceSession {
     if (!row) {
       throw new AppError('DATASET_VERSION_NOT_FOUND', 'The dataset version could not be found in this workspace.', 404);
     }
-    return datasetVersionSchema.parse(row);
+    return readDatasetVersion(row);
   }
 
   #assetImportRow(id: string) {
