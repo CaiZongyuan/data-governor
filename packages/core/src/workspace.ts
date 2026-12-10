@@ -3,6 +3,8 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import type { SQLOutputValue } from 'node:sqlite';
 import { AppError, assetManifestSchema, datasetVersionSchema, pipelineRevisionSchema, savedQuerySchema, workspaceSchema } from '@data-governor/protocol';
 import type { AssetManifest, DatasetRef, DatasetVersion, ImportedAsset, PipelineInput, PipelineRevision, SavedQuery, SaveQueryInput, Workspace } from '@data-governor/protocol';
+import { assetReleaseSchema } from '@data-governor/protocol/studio';
+import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { LocalStorage } from '@data-governor/storage';
 import { transaction } from './database.ts';
 import { RunStore } from './runs.ts';
@@ -68,7 +70,30 @@ const migrations = [
     query_revision INTEGER NOT NULL,
     FOREIGN KEY (query_id, query_revision) REFERENCES resource_revisions(resource_id, revision)
   ) STRICT;`,
+  `CREATE TABLE asset_releases (
+    asset_id TEXT PRIMARY KEY,
+    manifest TEXT NOT NULL,
+    directory TEXT NOT NULL
+  ) STRICT;`,
 ];
+
+const datasetVersionRows = `
+  SELECT r.workspace_id AS workspaceId, r.id AS datasetId, v.id, v.version, r.name,
+         s.path AS sourcePath, v.sha256, v.bytes, v.created_at AS createdAt
+  FROM dataset_versions AS v
+  JOIN resources AS r ON r.id = v.dataset_id
+  JOIN sources AS s ON s.id = v.source_id AND s.workspace_id = r.workspace_id
+  WHERE r.workspace_id = ? AND r.kind = 'dataset'
+`;
+
+const assetImportRows = `
+  SELECT a.manifest_sha256, a.manifest, a.version_id, v.dataset_id, a.query_id, a.query_revision
+  FROM asset_imports AS a JOIN dataset_versions AS v ON v.id = a.version_id
+`;
+
+function readAssetRelease(row: Record<string, SQLOutputValue>): AssetRelease {
+  return assetReleaseSchema.parse({ manifest: JSON.parse(String(row.manifest)), directory: row.directory });
+}
 
 async function migrate(db: DatabaseSync, path: string): Promise<void> {
   const version = db.prepare('PRAGMA user_version').get()?.user_version;
@@ -162,6 +187,26 @@ export class WorkspaceSession {
     return { ...this.#workspace };
   }
 
+  contents(): WorkspaceContents {
+    // The synchronous reads share the Workspace session's held writer lock.
+    const datasets = this.#db.prepare(`${datasetVersionRows} ORDER BY r.rowid, v.version DESC`)
+      .all(this.#workspace.id).map(row => datasetVersionSchema.parse(row));
+    const revisions = this.#db.prepare(`
+      SELECT r.kind, d.snapshot FROM resource_revisions AS d JOIN resources AS r ON r.id = d.resource_id
+      WHERE r.workspace_id = ? ORDER BY r.rowid, d.revision DESC
+    `).all(this.#workspace.id);
+    const pipelines: PipelineRevision[] = [];
+    const queries: SavedQuery[] = [];
+    for (const row of revisions) {
+      const snapshot: unknown = JSON.parse(String(row.snapshot));
+      if (row.kind === 'pipeline') pipelines.push(pipelineRevisionSchema.parse(snapshot));
+      if (row.kind === 'query') queries.push(savedQuerySchema.parse(snapshot));
+    }
+    const exports = this.#db.prepare('SELECT manifest, directory FROM asset_releases ORDER BY rowid DESC').all().map(readAssetRelease);
+    const imports = this.#db.prepare(`${assetImportRows} ORDER BY a.rowid DESC`).all().map(row => this.#readAssetImport(row).local);
+    return { workspace: this.workspace, datasets, pipelines, queries, runs: this.runs.list(), exports, imports };
+  }
+
   async importDataset(sourcePath: string, name: string): Promise<DatasetVersion> {
     const id = randomUUID();
     this.#db.prepare('INSERT INTO import_intents (version_id) VALUES (?)').run(id);
@@ -207,7 +252,7 @@ export class WorkspaceSession {
     });
   }
 
-  getPipeline(id: string, revision: number): { pipeline: PipelineRevision; derivedDatasetId: string | null } {
+  getPipeline(id: string, revision?: number): { pipeline: PipelineRevision; derivedDatasetId: string | null } {
     const row = this.#readRevision(id, 'pipeline', revision);
     const derivedDatasetId = row.derived_dataset_id === null ? null : datasetVersionSchema.shape.datasetId.parse(row.derived_dataset_id);
     return { pipeline: pipelineRevisionSchema.parse(JSON.parse(String(row.snapshot))), derivedDatasetId };
@@ -263,6 +308,22 @@ export class WorkspaceSession {
     return this.#readAssetImport(row);
   }
 
+  recordAssetRelease(release: AssetRelease): AssetRelease {
+    const { manifest, directory } = release;
+    if (manifest.data.workspaceId !== this.#workspace.id) {
+      throw new AppError('INVALID_INPUT', 'The Asset release belongs to another workspace.', 422);
+    }
+    this.#db.prepare('INSERT INTO asset_releases (asset_id, manifest, directory) VALUES (?, ?, ?)')
+      .run(manifest.id.toLowerCase(), JSON.stringify(manifest), directory);
+    return release;
+  }
+
+  getAssetRelease(id: string): AssetRelease {
+    const row = this.#db.prepare('SELECT manifest, directory FROM asset_releases WHERE asset_id = ?').get(id);
+    if (!row) throw new AppError('ASSET_NOT_FOUND', 'The approved Asset release could not be found in this workspace.', 404);
+    return readAssetRelease(row);
+  }
+
   currentVersion(datasetId: string): DatasetVersion | undefined {
     const row = this.#db.prepare(`
       SELECT id FROM dataset_versions WHERE dataset_id = ? ORDER BY version DESC LIMIT 1
@@ -294,14 +355,7 @@ export class WorkspaceSession {
   }
 
   #datasetVersion({ datasetId, versionId }: DatasetRef): DatasetVersion {
-    const row = this.#db.prepare(`
-      SELECT r.workspace_id AS workspaceId, r.id AS datasetId, v.id, v.version, r.name,
-             s.path AS sourcePath, v.sha256, v.bytes, v.created_at AS createdAt
-      FROM dataset_versions AS v
-      JOIN resources AS r ON r.id = v.dataset_id
-      JOIN sources AS s ON s.id = v.source_id AND s.workspace_id = r.workspace_id
-      WHERE v.id = ? AND r.id = ? AND r.workspace_id = ? AND r.kind = 'dataset'
-    `).get(versionId, datasetId, this.#workspace.id);
+    const row = this.#db.prepare(`${datasetVersionRows} AND v.id = ? AND r.id = ?`).get(this.#workspace.id, versionId, datasetId);
     if (!row) {
       throw new AppError('DATASET_VERSION_NOT_FOUND', 'The dataset version could not be found in this workspace.', 404);
     }
@@ -309,10 +363,7 @@ export class WorkspaceSession {
   }
 
   #assetImportRow(id: string) {
-    return this.#db.prepare(`
-      SELECT a.manifest_sha256, a.manifest, a.version_id, v.dataset_id, a.query_id, a.query_revision
-      FROM asset_imports AS a JOIN dataset_versions AS v ON v.id = a.version_id WHERE a.asset_id = ?
-    `).get(id);
+    return this.#db.prepare(`${assetImportRows} WHERE a.asset_id = ?`).get(id);
   }
 
   #replayAssetImport(id: string, sha256: string, provenance: string): ImportedAsset | undefined {

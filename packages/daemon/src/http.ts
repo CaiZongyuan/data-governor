@@ -1,38 +1,55 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto';
-import type { Health, ImportInput, DatasetVersion, QueryInput, QueryResult, Workspace } from '@data-governor/protocol';
+import { randomUUID } from 'node:crypto';
+import { exportAsset, importAsset } from '@data-governor/asset';
+import type { Catalog } from '@data-governor/core';
+import type { Health, QueryInput, QueryResult } from '@data-governor/protocol';
 import {
   AppError,
+  assetManifestSchema,
+  assetRightsSchema,
+  datasetRefSchema,
   datasetVersionSchema,
   errorSchema,
   healthSchema,
   importInputSchema,
+  pipelineInputSchema,
+  pipelineRevisionSchema,
   queryInputSchema,
   queryResultSchema,
   routes,
+  runSchema,
+  savedQuerySchema,
+  saveQuerySchema,
+  startRunSchema,
   workspaceInputSchema,
   workspaceSchema,
 } from '@data-governor/protocol';
+import { studioRoutes } from '@data-governor/protocol/studio';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import type { z } from 'zod';
+import { z } from 'zod';
+import { createAccess, workspaceScope } from './access.ts';
+import type { AccessEnv } from './access.ts';
+import { workspaceEvents } from './events.ts';
+import { serveStudioFile } from './studio-files.ts';
 
 type MaybePromise<T> = T | Promise<T>;
 
-export interface CatalogAccess {
-  createWorkspace(path: string): MaybePromise<Workspace>;
-  importDataset(input: ImportInput): MaybePromise<DatasetVersion>;
-  resolveDatasetVersion(
-    workspacePath: string,
-    datasetId: string,
-    versionId: string,
-  ): MaybePromise<{ version: DatasetVersion; filePath: string }>;
-  close(): MaybePromise<void>;
-}
+export type CatalogAccess = Pick<Catalog,
+  'createWorkspace' | 'getWorkspace' | 'listContents' | 'importDataset' | 'resolveDatasetVersion' | 'profileDataset' |
+  'registerPipeline' | 'getPipeline' | 'startRun' | 'getRun' | 'cancelRun' | 'approveRun' |
+  'saveQuery' | 'getSavedQuery' | 'runSavedQuery' | 'getAssetExportSource' | 'recordAssetRelease' |
+  'getAssetRelease' | 'importAssetVersion' | 'verifyImportedAsset' | 'close'
+>;
 
 export interface DaemonDependencies {
   createCatalog(): CatalogAccess;
   runQuery(input: Pick<QueryInput, 'sql' | 'parameters' | 'limit' | 'offset'> & { filePath: string }): MaybePromise<QueryResult>;
 }
+
+const workspaceRequest = z.strictObject({ workspacePath: workspaceInputSchema.shape.path });
+const runRequest = workspaceRequest.extend({ runId: runSchema.shape.id });
+const queryRequest = workspaceRequest.extend({ queryId: savedQuerySchema.shape.id, revision: savedQuerySchema.shape.revision.optional() });
+const assetRequest = workspaceRequest.extend({ assetId: assetManifestSchema.shape.id });
 
 async function readInput<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
   const contentType = c.req.header('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
@@ -52,6 +69,11 @@ async function readInput<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
   return parsed.data;
 }
 
+async function readWorkspace<T extends { workspacePath: string }>(c: Context<AccessEnv>, schema: z.ZodType<T>): Promise<T> {
+  const input = await readInput(c, schema);
+  return { ...input, workspacePath: workspaceScope(c, input.workspacePath) };
+}
+
 function errorResponse(error: AppError): Response {
   return Response.json(errorSchema.parse({
     code: error.code,
@@ -69,10 +91,11 @@ export function createApp(options: {
   runQuery: DaemonDependencies['runQuery'];
   shutdown: AbortController;
   inFlight: Set<Promise<void>>;
-}): Hono {
-  const { health, token, authority, catalog, runQuery, shutdown, inFlight } = options;
-  const credentials = Buffer.from(`Bearer ${token}`);
-  const app = new Hono();
+  studioDirectory?: string;
+}): Hono<AccessEnv> {
+  const { health, token, authority, catalog, runQuery, shutdown, inFlight, studioDirectory } = options;
+  const access = createAccess(token);
+  const app = new Hono<AccessEnv>();
 
   app.onError(error => {
     if (error instanceof AppError) return errorResponse(error);
@@ -89,14 +112,12 @@ export function createApp(options: {
       (origin !== undefined && origin !== allowedOrigin)) {
       throw new AppError('FORBIDDEN', 'The request Host or Origin is not allowed.', 403);
     }
-    const candidate = Buffer.from(c.req.header('Authorization') ?? '');
-    if (candidate.length !== credentials.length || !timingSafeEqual(candidate, credentials)) {
-      throw new AppError('UNAUTHORIZED', 'The request requires a valid daemon token.', 401);
-    }
+    access.authorize(c, allowedOrigin);
     if (shutdown.signal.aborted && c.req.path !== routes.stop) {
       throw new AppError('DAEMON_STOPPING', 'The daemon is shutting down.', 503, true);
     }
     c.header('Cache-Control', 'no-store');
+    c.header('X-Content-Type-Options', 'nosniff');
     const request = next();
     inFlight.add(request);
     try {
@@ -120,9 +141,104 @@ export function createApp(options: {
     return c.json(datasetVersionSchema.parse(await catalog.importDataset(input)), 201);
   });
   app.post(routes.executeQuery, async c => {
-    const { workspacePath, datasetId, versionId, ...query } = await readInput(c, queryInputSchema);
+    const { workspacePath, datasetId, versionId, ...query } = await readWorkspace(c, queryInputSchema);
     const { filePath } = await catalog.resolveDatasetVersion(workspacePath, datasetId, versionId);
     return c.json(queryResultSchema.parse(await runQuery({ filePath, ...query })));
+  });
+
+  app.get('/studio', c => serveStudioFile(c, studioDirectory));
+  app.get('/studio/*', c => serveStudioFile(c, studioDirectory));
+  app.post(studioRoutes.launch, async c => {
+    await readInput(c, z.strictObject({}));
+    return c.json({ url: access.launch(`http://${authority()}`) });
+  });
+  app.post(studioRoutes.session, async c => {
+    const { ticket } = await readInput(c, z.strictObject({ ticket: z.string().regex(/^[a-f0-9]{64}$/) }));
+    access.redeem(c, ticket);
+    return c.body(null, 204);
+  });
+  app.post(studioRoutes.agentToken, async c => {
+    const { workspacePath } = await readInput(c, workspaceRequest);
+    const workspace = await catalog.getWorkspace(workspacePath);
+    return c.json({ token: access.issueAgent(workspace.path, workspacePath) });
+  });
+  app.get(studioRoutes.events, c => {
+    if (c.req.method !== 'GET') return c.body(null, 405, { Allow: 'GET' });
+    const parsed = workspaceRequest.safeParse({ workspacePath: c.req.query('workspacePath') });
+    if (!parsed.success) throw new AppError('INVALID_INPUT', 'The events endpoint requires a workspacePath.', 422);
+    const workspacePath = workspaceScope(c, parsed.data.workspacePath);
+    return workspaceEvents(c, shutdown.signal, () => catalog.listContents(workspacePath));
+  });
+  app.post(studioRoutes.contents, async c => {
+    const { workspacePath } = await readWorkspace(c, workspaceRequest);
+    return c.json(await catalog.listContents(workspacePath));
+  });
+  app.post(studioRoutes.profile, async c => {
+    const { workspacePath, datasetId, versionId } = await readWorkspace(c, workspaceRequest.extend(datasetRefSchema.shape));
+    return c.json(await catalog.profileDataset(workspacePath, datasetId, versionId));
+  });
+  app.post(studioRoutes.registerPipeline, async c => {
+    const { workspacePath, ...input } = await readWorkspace(c, pipelineInputSchema.extend(workspaceRequest.shape));
+    return c.json(await catalog.registerPipeline(workspacePath, input), 201);
+  });
+  app.post(studioRoutes.getPipeline, async c => {
+    const { workspacePath, pipelineId, revision } = await readWorkspace(c, workspaceRequest.extend({
+      pipelineId: pipelineRevisionSchema.shape.id, revision: pipelineRevisionSchema.shape.revision.optional(),
+    }));
+    return c.json(await catalog.getPipeline(workspacePath, pipelineId, revision));
+  });
+  app.post(studioRoutes.startRun, async c => {
+    const { workspacePath, ...input } = await readWorkspace(c, startRunSchema.extend(workspaceRequest.shape));
+    return c.json(await catalog.startRun(workspacePath, input), 202);
+  });
+  app.post(studioRoutes.getRun, async c => {
+    const { workspacePath, runId } = await readWorkspace(c, runRequest);
+    return c.json(await catalog.getRun(workspacePath, runId));
+  });
+  app.post(studioRoutes.cancelRun, async c => {
+    const { workspacePath, runId } = await readWorkspace(c, runRequest);
+    return c.json(await catalog.cancelRun(workspacePath, runId));
+  });
+  app.post(studioRoutes.approveRun, async c => {
+    const { workspacePath, runId, approvedBy } = await readWorkspace(c, runRequest.extend({ approvedBy: runSchema.shape.approvedBy.unwrap() }));
+    return c.json(await catalog.approveRun(workspacePath, runId, approvedBy));
+  });
+  app.post(studioRoutes.saveQuery, async c => {
+    const { workspacePath, ...input } = await readWorkspace(c, saveQuerySchema.extend(workspaceRequest.shape));
+    return c.json(await catalog.saveQuery(workspacePath, input), 201);
+  });
+  app.post(studioRoutes.getQuery, async c => {
+    const { workspacePath, queryId, revision } = await readWorkspace(c, queryRequest);
+    return c.json(await catalog.getSavedQuery(workspacePath, queryId, revision));
+  });
+  app.post(studioRoutes.runSavedQuery, async c => {
+    const { workspacePath, queryId, revision, ...page } = await readWorkspace(c, queryRequest.extend({
+      limit: queryInputSchema.shape.limit, offset: queryInputSchema.shape.offset,
+    }));
+    return c.json(await catalog.runSavedQuery(workspacePath, queryId, revision, page));
+  });
+  app.post(studioRoutes.exportAsset, async c => {
+    const input = await readWorkspace(c, queryRequest.extend({
+      revision: savedQuerySchema.shape.revision,
+      directory: workspaceInputSchema.shape.path,
+      approvedBy: assetManifestSchema.shape.approvedBy,
+      rights: assetRightsSchema,
+    }));
+    const { workspacePath, directory } = input;
+    const manifest = await exportAsset(catalog, input);
+    return c.json(await catalog.recordAssetRelease(workspacePath, { manifest, directory }), 201);
+  });
+  app.post(studioRoutes.importAsset, async c => {
+    const input = await readWorkspace(c, workspaceRequest.extend({ directory: workspaceInputSchema.shape.path }));
+    return c.json(await importAsset(catalog, input), 201);
+  });
+  app.post(studioRoutes.verifyAsset, async c => {
+    const { workspacePath, assetId } = await readWorkspace(c, assetRequest);
+    return c.json(await catalog.verifyImportedAsset(workspacePath, assetId));
+  });
+  app.post(studioRoutes.downloadAsset, async c => {
+    const { workspacePath, assetId } = await readWorkspace(c, assetRequest);
+    return c.json(await catalog.getAssetRelease(workspacePath, assetId));
   });
   return app;
 }

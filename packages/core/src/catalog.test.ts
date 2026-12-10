@@ -156,7 +156,13 @@ test('the governance migration backs up a P1 catalog and preserves its exact Dat
     const legacy = new DatabaseSync(catalogPath);
     try {
       // Return the fixture to the original schema with its existing imports intact.
-      legacy.exec('DROP TABLE asset_imports; DROP TABLE runs; DROP TABLE resource_revisions; PRAGMA user_version = 1');
+      legacy.exec(`
+        DROP TABLE asset_releases;
+        DROP TABLE asset_imports;
+        DROP TABLE runs;
+        DROP TABLE resource_revisions;
+        PRAGMA user_version = 1;
+      `);
     } finally {
       legacy.close();
     }

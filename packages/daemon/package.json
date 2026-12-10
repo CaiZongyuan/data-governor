@@ -8,6 +8,7 @@
     "./main": "./src/main.ts"
   },
   "dependencies": {
+    "@data-governor/asset": "workspace:*",
     "@data-governor/compute": "workspace:*",
     "@data-governor/core": "workspace:*",
     "@data-governor/protocol": "workspace:*",

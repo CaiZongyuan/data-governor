@@ -82,6 +82,11 @@ export class RunStore {
     return runSchema.parse(JSON.parse(String(this.#row(id).snapshot)));
   }
 
+  list(): Run[] {
+    return this.#db.prepare('SELECT snapshot FROM runs ORDER BY rowid DESC').all()
+      .map(row => runSchema.parse(JSON.parse(String(row.snapshot))));
+  }
+
   forOutput(versionId: string): Run | undefined {
     const row = this.#db.prepare('SELECT snapshot FROM runs WHERE output_version_id = ?').get(versionId);
     return row && runSchema.parse(JSON.parse(String(row.snapshot)));

@@ -1,4 +1,4 @@
-import { runQuery } from '@data-governor/compute';
+import { profileDataset, runQuery, transformDataset, verifyDataset } from '@data-governor/compute';
 import { Catalog } from '@data-governor/core';
 import { runtimeDirectory } from './discovery.ts';
 import { runDaemon } from './runtime.ts';
@@ -10,7 +10,10 @@ process.on('SIGTERM', terminate);
 if (process.platform === 'win32') process.on('SIGBREAK', terminate);
 
 try {
-  await runDaemon(runtimeDirectory(), { createCatalog: () => new Catalog(), runQuery }, shutdown);
+  await runDaemon(runtimeDirectory(), {
+    createCatalog: () => new Catalog({ profileDataset, runQuery, transformDataset, verifyDataset }),
+    runQuery,
+  }, shutdown);
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

@@ -1,18 +1,25 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { mkdir, realpath, stat } from 'node:fs/promises';
 import { parse, resolve } from 'node:path';
 import {
-  AppError, assetManifestSchema, datasetVersionSchema, importInputSchema, pipelineInputSchema,
-  profileSchema, queryInputSchema, queryResultSchema, runSchema, savedQuerySchema, saveQuerySchema, startRunSchema, workspaceInputSchema,
+  AppError, assetManifestSchema, datasetVersionSchema, importInputSchema, pipelineInputSchema, pipelineRevisionSchema,
+  profileSchema, qualityReportSchema, queryInputSchema, queryResultSchema, runSchema, savedQuerySchema, saveQuerySchema,
+  startRunSchema, workspaceInputSchema,
 } from '@data-governor/protocol';
 import type {
-  AssetExportSource, AssetManifest, DatasetRef, DatasetVersion, ImportedAsset, ImportInput, PipelineInput, PipelineRevision,
-  QueryInput, QueryResult, Run, SavedQuery, SaveQueryInput, StartRunInput, Workspace,
+  AssetExportSource, AssetManifest, DatasetProfile, DatasetRef, DatasetVersion, ImportedAsset, ImportInput, PipelineInput,
+  PipelineRevision, QualityReport, QueryInput, QueryResult, Run, SavedQuery, SaveQueryInput, StartRunInput, Workspace,
 } from '@data-governor/protocol';
+import { assetReleaseSchema } from '@data-governor/protocol/studio';
+import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { computeUnavailable } from './compute.ts';
 import type { CatalogCompute } from './compute.ts';
 import { WorkspaceSession } from './workspace.ts';
 
 export type { CatalogCompute } from './compute.ts';
+
+const queryPagination = queryInputSchema.pick({ limit: true, offset: true });
 
 function validate<T>(result: { success: true; data: T } | { success: false }, message: string): T {
   if (!result.success) throw new AppError('INVALID_INPUT', message, 422);
@@ -51,6 +58,14 @@ export class Catalog {
     return this.#withWorkspace(path, true, async session => session.workspace);
   }
 
+  async getWorkspace(path: string): Promise<Workspace> {
+    return this.#withWorkspace(path, false, session => session.workspace);
+  }
+
+  async listContents(path: string): Promise<WorkspaceContents> {
+    return this.#withWorkspace(path, false, session => session.contents());
+  }
+
   async importDataset(input: ImportInput): Promise<DatasetVersion> {
     const parsed = importInputSchema.safeParse(input);
     if (!parsed.success) throw new AppError('INVALID_INPUT', 'Invalid dataset import input.', 422);
@@ -68,12 +83,30 @@ export class Catalog {
       session.resolveDatasetVersion(datasetId.toLowerCase(), versionId.toLowerCase()));
   }
 
+  async profileDataset(workspacePath: string, datasetId: string, versionId: string): Promise<DatasetProfile> {
+    const ref = normalizeRef({
+      datasetId: validate(datasetVersionSchema.shape.datasetId.safeParse(datasetId), 'The Dataset ID must be a UUID.'),
+      versionId: validate(datasetVersionSchema.shape.id.safeParse(versionId), 'The version ID must be a UUID.'),
+    });
+    return this.#withWorkspace(workspacePath, false, async session => {
+      if (!this.#compute.profileDataset) throw computeUnavailable();
+      const { filePath } = await session.resolveDatasetVersion(ref.datasetId, ref.versionId);
+      return profileSchema.parse(await this.#compute.profileDataset(filePath));
+    });
+  }
+
   async registerPipeline(workspacePath: string, input: PipelineInput): Promise<PipelineRevision> {
     const data = validate(pipelineInputSchema.safeParse(input), 'Invalid Pipeline definition.');
     return this.#withWorkspace(workspacePath, false, session => session.registerPipeline({
       ...data, id: data.id?.toLowerCase(), input: normalizeRef(data.input),
       output: data.output.kind === 'existing' ? { ...data.output, datasetId: data.output.datasetId.toLowerCase() } : data.output,
     }));
+  }
+
+  async getPipeline(workspacePath: string, pipelineId: string, revision?: number): Promise<PipelineRevision> {
+    const id = validate(pipelineRevisionSchema.shape.id.safeParse(pipelineId), 'The Pipeline ID must be a UUID.');
+    const selected = validate(pipelineRevisionSchema.shape.revision.optional().safeParse(revision), 'Invalid Pipeline revision.');
+    return this.#withWorkspace(workspacePath, false, session => session.getPipeline(id.toLowerCase(), selected).pipeline);
   }
 
   async startRun(workspacePath: string, input: StartRunInput): Promise<Run> {
@@ -122,13 +155,12 @@ export class Catalog {
   async runSavedQuery(workspacePath: string, queryId: string, revision?: number, page: Partial<Pick<QueryInput, 'limit' | 'offset'>> = {}): Promise<QueryResult> {
     const id = validate(savedQuerySchema.shape.id.safeParse(queryId), 'The Query ID must be a UUID.');
     const selected = validate(savedQuerySchema.shape.revision.optional().safeParse(revision), 'Invalid Query revision.');
-    const pagination = queryInputSchema.pick({ limit: true, offset: true });
-    const { limit, offset } = validate(pagination.safeParse(page), 'Invalid Query pagination.');
+    const pagination = validate(queryPagination.safeParse(page), 'Invalid Query pagination.');
     return this.#withWorkspace(workspacePath, false, async session => {
-      if (!this.#compute.runQuery) throw computeUnavailable();
-      const { dataset, sql, parameters } = session.getSavedQuery(id.toLowerCase(), selected);
+      const query = session.getSavedQuery(id.toLowerCase(), selected);
+      const { dataset } = query;
       const { filePath } = await session.resolveDatasetVersion(dataset.datasetId, dataset.versionId);
-      return queryResultSchema.parse(await this.#compute.runQuery({ filePath, sql, parameters, limit, offset }));
+      return this.#queryFile(filePath, query, pagination);
     });
   }
 
@@ -166,6 +198,37 @@ export class Catalog {
     return this.#withWorkspace(workspacePath, false, session => session.getImportedAsset(id.toLowerCase()));
   }
 
+  async verifyImportedAsset(workspacePath: string, assetId: string): Promise<{
+    manifest: AssetManifest; local: ImportedAsset; report: QualityReport; result: QueryResult;
+  }> {
+    const id = validate(assetManifestSchema.shape.id.safeParse(assetId), 'The Asset ID must be a UUID.');
+    return this.#withWorkspace(workspacePath, false, async session => {
+      if (!this.#compute.verifyDataset || !this.#compute.runQuery) throw computeUnavailable();
+      const { manifest, local } = session.getImportedAsset(id.toLowerCase());
+      const { filePath } = await session.resolveDatasetVersion(local.version.datasetId, local.version.id);
+      const signal = this.#shutdown.signal;
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(filePath, { signal })) hash.update(chunk);
+      if (hash.digest('hex') !== manifest.data.sha256.toLowerCase()) {
+        throw new AppError('ASSET_CONTENT_MISMATCH', 'The local data does not match the Asset manifest fingerprint.', 422);
+      }
+      const report = qualityReportSchema.parse(await this.#compute.verifyDataset({ filePath, contract: manifest.contract, signal }));
+      const result = await this.#queryFile(filePath, local.query, queryPagination.parse({}));
+      return { manifest, local, report, result };
+    });
+  }
+
+  async recordAssetRelease(workspacePath: string, release: AssetRelease): Promise<AssetRelease> {
+    const { manifest, directory } = validate(assetReleaseSchema.safeParse(release), 'Invalid Asset release.');
+    const path = validate(workspaceInputSchema.shape.path.safeParse(directory), 'Invalid Asset directory.');
+    return this.#withWorkspace(workspacePath, false, session => session.recordAssetRelease({ manifest, directory: resolve(path) }));
+  }
+
+  async getAssetRelease(workspacePath: string, assetId: string): Promise<AssetRelease> {
+    const id = validate(assetManifestSchema.shape.id.safeParse(assetId), 'The Asset ID must be a UUID.');
+    return this.#withWorkspace(workspacePath, false, session => session.getAssetRelease(id.toLowerCase()));
+  }
+
   close(): Promise<void> {
     if (this.#drained) return this.#drained;
     this.#drained = new Promise(resolve => { this.#resolveDrain = resolve; });
@@ -173,6 +236,11 @@ export class Catalog {
     this.#shutdown.abort();
     if (this.#active === 0) this.#closeWorkspaces();
     return this.#drained;
+  }
+
+  async #queryFile(filePath: string, { sql, parameters }: SavedQuery, page: Pick<QueryInput, 'limit' | 'offset'>): Promise<QueryResult> {
+    if (!this.#compute.runQuery) throw computeUnavailable();
+    return queryResultSchema.parse(await this.#compute.runQuery({ filePath, sql, parameters, ...page }));
   }
 
   async #withWorkspace<T>(path: string, create: boolean, run: (session: WorkspaceSession) => T | Promise<T>): Promise<T> {
