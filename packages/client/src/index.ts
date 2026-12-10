@@ -263,8 +263,8 @@ export function previewSource(workspacePath: string, sourceId: string, limit?: n
   return post(sourceRoutes.preview, parseInput(previewSourceInputSchema, { workspacePath, sourceId, limit }), queryResultSchema);
 }
 
-export function importSource(workspacePath: string, sourceId: string, name?: string) {
-  return post(sourceRoutes.import, parseInput(importSourceInputSchema, { workspacePath, sourceId, name }), datasetVersionSchema);
+export function importSource(workspacePath: string, sourceId: string, name?: string, mode?: 'copy' | 'pin') {
+  return post(sourceRoutes.import, parseInput(importSourceInputSchema, { workspacePath, sourceId, name, mode }), datasetVersionSchema);
 }
 
 export async function executeQuery(input: QueryInput): Promise<QueryResult> {

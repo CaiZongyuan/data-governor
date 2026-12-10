@@ -98,7 +98,7 @@ async function nativeEvidence(workspace: string, versions: DatasetVersion[]) {
       const snapshots = await rows("SELECT snapshot_id, commit_message FROM ducklake_snapshots('lake') ORDER BY snapshot_id");
       const tables = [];
       for (const { backing } of versions) {
-        assert.ok(backing);
+        assert.ok(backing?.kind === 'ducklake');
         tables.push(await rows(`SELECT id, label FROM lake.${backing.schema}.${backing.table} AT (VERSION => ${backing.snapshotId}) ORDER BY id`));
       }
       return { snapshots, tables };
@@ -127,7 +127,7 @@ test('v5 catalog upgrades with lossless snapshot text and preserves default Parq
 
     const path = join(workspace, '.opendata', 'catalog.sqlite');
     using db = new DatabaseSync(path);
-    db.exec(`DROP TABLE remote_source_imports; DROP TABLE registered_remote_sources;
+    db.exec(`DROP TABLE s3_approval_intents; DROP TABLE s3_backings; DROP TABLE remote_source_imports; DROP TABLE registered_remote_sources;
       DROP TABLE ducklake_approval_intent; DROP TABLE ducklake_backings; PRAGMA user_version = 5`);
 
     catalog = new Catalog(compute);
@@ -139,13 +139,14 @@ test('v5 catalog upgrades with lossless snapshot text and preserves default Parq
     await assert.rejects(stage(catalog, workspace, managed, 'disabled'), { code: 'DUCKLAKE_DISABLED' });
     using backup = new DatabaseSync(`${path}.v5.bak`, { readOnly: true });
     assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 5);
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 7);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 8);
 
     const snapshotId = '9007199254740993';
     const table = `dataset_${version.datasetId.replaceAll('-', '')}`;
     db.prepare('INSERT INTO ducklake_backings VALUES (?, ?, ?, ?, ?)').run(version.id, identity.id, 'main', table, snapshotId);
     const loaded = (await catalog.listContents(workspace)).datasets.find(item => item.id === version.id);
-    assert.equal(loaded?.backing?.snapshotId, snapshotId);
+    assert.ok(loaded?.backing?.kind === 'ducklake');
+    assert.equal(loaded.backing.snapshotId, snapshotId);
     assert.equal(duckLakeBackingSchema.safeParse({ ...loaded?.backing, snapshotId: '1; SELECT 1' }).success, false);
     await assert.rejects(realpath(join(workspace, '.opendata', 'ducklake')), { code: 'ENOENT' });
   } finally {
@@ -191,6 +192,7 @@ test('Windows reconciles actual process termination at both DuckLake commit boun
 
     await crash(workspace, reviewed.id, 'after-commit');
     const after = await nativeEvidence(workspace, [first]);
+    assert.equal(first.backing.kind, 'ducklake');
     const nextSnapshot = BigInt(first.backing.snapshotId) + 1n;
     assert.deepEqual(after.snapshots, [...before.snapshots, [nextSnapshot, reviewed.id]]);
     assert.deepEqual(after.tables, [priorRows]);

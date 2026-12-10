@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@data-governor/protocol": "workspace:*",
+    "@data-governor/storage": "workspace:*",
     "@duckdb/node-api": "1.4.5-r.1",
     "apache-arrow": "21.2.0",
     "ipaddr.js": "2.2.0",

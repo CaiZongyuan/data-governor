@@ -65,7 +65,7 @@ test('HTTP CLI and Studio session share registered sources, bounded previews and
   await cli('daemon', 'stop');
   {
     using db = new DatabaseSync(catalog);
-    db.exec('DROP TABLE remote_source_imports; DROP TABLE registered_remote_sources; PRAGMA user_version = 6');
+    db.exec('DROP TABLE s3_approval_intents; DROP TABLE s3_backings; DROP TABLE remote_source_imports; DROP TABLE registered_remote_sources; PRAGMA user_version = 6');
   }
   const path = join(root, 'remote.parquet');
   const instance = await DuckDBInstance.create(':memory:');
@@ -133,7 +133,7 @@ test('HTTP CLI and Studio session share registered sources, bounded previews and
   assert.deepEqual(await readdir(stage), []);
   const db = new DatabaseSync(catalog, { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 7);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 8);
     using backup = new DatabaseSync(`${catalog}.v6.bak`, { readOnly: true });
     assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 6);
     assert.deepEqual(backup.prepare('SELECT * FROM ducklake_backings').all(), []);

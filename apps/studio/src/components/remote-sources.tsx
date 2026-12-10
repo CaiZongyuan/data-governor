@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Busy, DataTable, EmptyState, ErrorNotice, Panel } from './studio-ui';
 
 type SourceKind = RemoteSource['kind'];
+const sourceTitles = { http: '登记 HTTP 文件', postgres: '登记 PostgreSQL 表', s3: '登记 S3 Parquet' };
 
 function Registration({ workspacePath, kind, close, registered }: {
   workspacePath: string; kind: SourceKind; close(): void; registered(source: RemoteSource): void;
@@ -25,7 +26,8 @@ function Registration({ workspacePath, kind, close, registered }: {
     const get = (key: string) => String(fields.get(key) ?? '');
     const name = get('name');
     const source: RemoteSourceInput = kind === 'http' ? { kind, name, url: get('url') }
-      : { kind, name, profile: get('profile'), schema: get('schema'), table: get('table') };
+      : kind === 's3' ? { kind, name, profile: get('profile'), key: get('key'), objectVersion: get('objectVersion') || undefined }
+        : { kind, name, profile: get('profile'), schema: get('schema'), table: get('table') };
     setPending(true);
     setError(null);
     try {
@@ -40,8 +42,8 @@ function Registration({ workspacePath, kind, close, registered }: {
   return <Dialog open onOpenChange={open => { if (!open && !pending) close(); }}>
     <DialogContent showCloseButton={!pending}>
       <DialogHeader>
-        <DialogTitle>{kind === 'http' ? '登记 HTTP 文件' : '登记 PostgreSQL 表'}</DialogTitle>
-        <DialogDescription>{kind === 'http' ? '输入公网上无需凭证的 HTTPS Parquet 地址。' : '使用守护进程已配置的连接配置与表。'}</DialogDescription>
+        <DialogTitle>{sourceTitles[kind]}</DialogTitle>
+        <DialogDescription>{kind === 'http' ? '输入公网上无需凭证的 HTTPS Parquet 地址。' : '使用守护进程已配置的连接。'}</DialogDescription>
       </DialogHeader>
       <form onSubmit={submit} className="studio-form">
         <FieldGroup>
@@ -55,14 +57,23 @@ function Registration({ workspacePath, kind, close, registered }: {
           </Field> : <>
             <Field><FieldLabel htmlFor="remote-profile">连接配置名称</FieldLabel>
               <Input required name="profile" id="remote-profile" pattern="[A-Z][A-Z0-9_]{0,47}" autoComplete="off" spellCheck={false} disabled={pending} />
-              <FieldDescription>例如 REPORTING，对应守护进程环境变量 DG_POSTGRES_REPORTING。</FieldDescription>
+              <FieldDescription>{kind === 's3' ? '例如 PRIVATE，对应 DG_S3_PRIVATE。' : '例如 REPORTING，对应 DG_POSTGRES_REPORTING。'}</FieldDescription>
             </Field>
-            <Field><FieldLabel htmlFor="remote-schema">Schema</FieldLabel>
-              <Input required name="schema" id="remote-schema" defaultValue="public" maxLength={63} disabled={pending} />
-            </Field>
-            <Field><FieldLabel htmlFor="remote-table">表名</FieldLabel>
-              <Input required name="table" id="remote-table" maxLength={63} disabled={pending} />
-            </Field>
+            {kind === 's3' ? <>
+              <Field><FieldLabel htmlFor="remote-key">S3 对象键</FieldLabel>
+                <Input required name="key" id="remote-key" maxLength={1024} autoComplete="off" spellCheck={false} disabled={pending} />
+              </Field>
+              <Field><FieldLabel htmlFor="remote-object-version">S3 VersionId（选填）</FieldLabel>
+                <Input name="objectVersion" id="remote-object-version" maxLength={1024} autoComplete="off" spellCheck={false} disabled={pending} />
+              </Field>
+            </> : <>
+              <Field><FieldLabel htmlFor="remote-schema">Schema</FieldLabel>
+                <Input required name="schema" id="remote-schema" defaultValue="public" maxLength={63} disabled={pending} />
+              </Field>
+              <Field><FieldLabel htmlFor="remote-table">表名</FieldLabel>
+                <Input required name="table" id="remote-table" maxLength={63} disabled={pending} />
+              </Field>
+            </>}
           </>}
         </FieldGroup>
         <ErrorNotice error={error} />
@@ -91,7 +102,7 @@ export function RemoteSources({ workspacePath, imported }: { workspacePath: stri
     return () => { ignore = true; };
   }, [workspacePath]);
 
-  async function operate(source: RemoteSource, action: 'preview' | 'import') {
+  async function operate(source: RemoteSource, action: 'preview' | 'import' | 'pin') {
     const input = { workspacePath, sourceId: source.id };
     setPending(source.id);
     setError(null);
@@ -100,7 +111,7 @@ export function RemoteSources({ workspacePath, imported }: { workspacePath: stri
         setPreview(undefined);
         setPreview({ source, page: await request<QueryResult>(sourceRoutes.preview, input) });
       } else {
-        imported(await request<DatasetVersion>(sourceRoutes.import, input));
+        imported(await request<DatasetVersion>(sourceRoutes.import, { ...input, ...(action === 'pin' && { mode: 'pin' }) }));
       }
     } catch (cause) {
       setError(cause);
@@ -113,15 +124,18 @@ export function RemoteSources({ workspacePath, imported }: { workspacePath: stri
     <Panel title="远程来源" action={<div className="actions">
       <Button variant="outline" disabled={!sources || !!pending} onClick={() => setRegister('http')}>登记 HTTP 文件</Button>
       <Button variant="outline" disabled={!sources || !!pending} onClick={() => setRegister('postgres')}>登记 PostgreSQL 表</Button>
+      <Button variant="outline" disabled={!sources || !!pending} onClick={() => setRegister('s3')}>{sourceTitles.s3}</Button>
     </div>}>
       <ErrorNotice error={error} />
       {sources ? (sources.length ? <DataTable columns={['来源', '位置', '操作']} rowKeys={sources.map(source => source.id)}
         rows={sources.map(source => [source.name,
           source.kind === 'http' ? <div className="table-detail-cell"><strong>{source.url}</strong>{source.localApproved && <small>操作者已批准本地访问</small>}</div>
-            : <div className="table-detail-cell"><strong>{source.schema}.{source.table}</strong><small>PostgreSQL · {source.profile}</small></div>,
+            : <div className="table-detail-cell"><strong>{source.kind === 's3' ? source.key : `${source.schema}.${source.table}`}</strong>
+              <small>{source.kind === 's3' ? 'S3' : 'PostgreSQL'} · {source.profile}</small></div>,
           <div className="actions">
             <Button size="sm" variant="outline" disabled={!!pending} aria-label={`预览 ${source.name}`} onClick={() => void operate(source, 'preview')}>预览</Button>
             <Button size="sm" disabled={!!pending} aria-label={`导入固定副本 ${source.name}`} onClick={() => void operate(source, 'import')}>导入固定副本</Button>
+            {source.kind === 's3' && <Button size="sm" variant="outline" disabled={!!pending} aria-label={`固定引用 ${source.name}`} onClick={() => void operate(source, 'pin')}>固定引用</Button>}
             {pending === source.id && <Busy>正在读取来源…</Busy>}
           </div>,
         ])} /> : <EmptyState title="尚无远程来源" />) : !error && <Busy />}

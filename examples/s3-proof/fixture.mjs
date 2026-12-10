@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { CreateBucketCommand, ListBucketsCommand, S3Client } from '@aws-sdk/client-s3';
+import { CreateBucketCommand, ListBucketsCommand, PutBucketVersioningCommand, S3Client } from '@aws-sdk/client-s3';
 
 const region = 'us-east-1';
 
@@ -34,7 +34,7 @@ async function localPort() {
   return port;
 }
 
-export async function withFixture(directory, { rustfs, mc }, run) {
+export async function withFixture(directory, { rustfs, mc, versioned = false }, run) {
   const volume = join(directory, 'volume');
   await mkdir(volume);
   const bootstrap = credentials();
@@ -79,6 +79,7 @@ export async function withFixture(directory, { rustfs, mc }, run) {
     assert(initialState, 'RustFS did not accept its disposable bootstrap identity');
     assert.deepEqual(initialState.Buckets ?? [], []);
     await admin.send(new CreateBucketCommand({ Bucket: bucket }));
+    if (versioned) await admin.send(new PutBucketVersioningCommand({ Bucket: bucket, VersioningConfiguration: { Status: 'Enabled' } }));
 
     const bucketArn = `arn:aws:s3:::${bucket}`;
     const policy = join(directory, 'fixture-policy.json');
@@ -92,7 +93,7 @@ export async function withFixture(directory, { rustfs, mc }, run) {
         },
         {
           Effect: 'Allow',
-          Action: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
+          Action: ['s3:GetObject', 's3:GetObjectVersion', 's3:PutObject', 's3:DeleteObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
           Resource: [`${bucketArn}/${prefix}*`],
         },
       ],

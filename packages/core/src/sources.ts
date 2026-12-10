@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from '@data-governor/protocol';
-import type { QueryResult } from '@data-governor/protocol';
+import type { DatasetVersion, QueryResult } from '@data-governor/protocol';
+import type { S3Backing } from '@data-governor/protocol/s3';
 import { remoteSourceSchema, sourceEvidenceSchema } from '@data-governor/protocol/sources';
 import type { RemoteSource, RemoteSourceInput, SourceEvidence } from '@data-governor/protocol/sources';
 import type { LocalStorage } from '@data-governor/storage';
@@ -19,9 +20,11 @@ CREATE TABLE remote_source_imports (
 
 export interface RemoteSourceAdapter {
   register(source: RemoteSource, signal: AbortSignal): Promise<RemoteSource>;
-  read(source: RemoteSource, files: { parquet: string; csv: string }, limit: number | undefined, signal: AbortSignal): Promise<{
+  read(source: RemoteSource, files: { parquet: string; csv: string }, limit: number | undefined, signal: AbortSignal, mode?: 'copy' | 'pin'): Promise<{
     evidence: SourceEvidence;
     page: QueryResult;
+    backing?: S3Backing;
+    fingerprint?: Pick<DatasetVersion, 'bytes' | 'sha256'>;
   }>;
 }
 
@@ -58,13 +61,13 @@ export class SourceStore {
     return remoteSourceSchema.parse(JSON.parse(String(row.definition)));
   }
 
-  async read(source: RemoteSource, adapter: RemoteSourceAdapter, signal: AbortSignal, limit?: number, stagedParquet?: string) {
+  async read(source: RemoteSource, adapter: RemoteSourceAdapter, signal: AbortSignal, limit?: number, stagedParquet?: string, mode?: 'copy' | 'pin') {
     if (this.#active) throw new AppError('SOURCE_BUSY', 'A remote source operation is already in progress in this workspace.', 409, true);
     this.#active = true;
     const scratch = this.#storage.remoteSourceScratch();
     try {
       await this.#storage.clearRemoteSourceScratch();
-      return await adapter.read(source, { csv: scratch.csv, parquet: stagedParquet ?? scratch.parquet }, limit, signal);
+      return await adapter.read(source, { csv: scratch.csv, parquet: stagedParquet ?? scratch.parquet }, limit, signal, mode);
     } finally {
       try {
         await this.#storage.clearRemoteSourceScratch();

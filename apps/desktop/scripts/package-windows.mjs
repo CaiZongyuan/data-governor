@@ -52,7 +52,7 @@ try {
     entryPoints: { 'launch': join(shell, 'launch.ts'), [daemon.slice(0, -4)]: daemonSource },
     outdir: backend,
     outExtension: { '.js': '.mjs' },
-    external: ['@duckdb/node-api'],
+    external: ['@duckdb/node-api', 'opendal'],
     banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
   });
   // Keep the Client's daemon self-resolution and the Daemon's relative Studio path.
@@ -76,6 +76,10 @@ try {
       filter: source => source === directory || basename(source) !== 'node_modules',
     });
   }
+  const opendal = require.resolve('opendal/package.json');
+  const s3Binding = createRequire(opendal).resolve('@opendal/lib-win32-x64-msvc/package.json');
+  await cp(dirname(opendal), join(backend, 'node_modules', 'opendal'), { recursive: true });
+  await cp(dirname(s3Binding), join(backend, 'node_modules', '@opendal', 'lib-win32-x64-msvc'), { recursive: true });
 
   // A Daemon can still be using any earlier build, so each build has its own directory.
   const marker = join(output, 'executable.txt');

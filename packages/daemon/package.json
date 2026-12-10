@@ -12,6 +12,7 @@
     "@data-governor/compute": "workspace:*",
     "@data-governor/core": "workspace:*",
     "@data-governor/protocol": "workspace:*",
+    "@data-governor/storage": "workspace:*",
     "@hono/node-server": "1.19.19",
     "hono": "4.13.24",
     "zod": "4.6.7"

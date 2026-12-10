@@ -4,6 +4,7 @@ import type {
   QualityReport, QualityRule, QueryInput, QueryResult, Run, Workspace,
 } from '@data-governor/protocol';
 import type { RemoteSourceAdapter } from './sources.ts';
+import type { NativeS3, S3Storage } from '@data-governor/storage/s3';
 
 export interface ManagedTables {
   prepare(workspace: Workspace, existingCatalog: boolean): Promise<string>;
@@ -27,6 +28,8 @@ export interface PythonExecutor {
 export interface CatalogCompute {
   python?: PythonExecutor;
   remoteSources?: RemoteSourceAdapter;
+  s3Storage?: S3Storage;
+  queryS3?(source: NativeS3, input: Pick<QueryInput, 'sql' | 'parameters' | 'limit' | 'offset'> & { signal?: AbortSignal }): Promise<QueryResult | undefined>;
   transformDataset?(input: {
     filePath: string;
     outputPath: string;

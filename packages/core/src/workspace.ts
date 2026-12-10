@@ -10,6 +10,7 @@ import type { Feedback, FeedbackDraft, PiSession } from '@data-governor/protocol
 import { assetReleaseSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { LocalStorage } from '@data-governor/storage';
+import type { S3Storage } from '@data-governor/storage/s3';
 import type { ManagedTables } from './compute.ts';
 import { transaction } from './database.ts';
 import { RunStore } from './runs.ts';
@@ -117,6 +118,15 @@ const migrations = [
     approved_by TEXT NOT NULL
   ) STRICT;`,
   remoteSourceMigration,
+  `CREATE TABLE s3_backings (
+    version_id TEXT PRIMARY KEY REFERENCES dataset_versions(id),
+    identity TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE s3_approval_intents (
+    run_id TEXT PRIMARY KEY REFERENCES runs(id),
+    namespace TEXT NOT NULL,
+    approved_by TEXT NOT NULL
+  ) STRICT;`,
 ];
 
 const inboxPageSize = 20;
@@ -124,13 +134,14 @@ const inboxPageSize = 20;
 const datasetVersionRows = `
   SELECT r.workspace_id AS workspaceId, r.id AS datasetId, v.id, v.version, r.name,
          s.path AS sourcePath, v.sha256, v.bytes, v.created_at AS createdAt,
-         CASE WHEN b.version_id IS NOT NULL THEN json_object('kind', 'ducklake', 'catalogId', b.catalog_id,
-           'schema', b.schema_name, 'table', b.table_name, 'snapshotId', b.snapshot_id) END AS backing,
+         COALESCE(o.identity, CASE WHEN b.version_id IS NOT NULL THEN json_object('kind', 'ducklake', 'catalogId', b.catalog_id,
+           'schema', b.schema_name, 'table', b.table_name, 'snapshotId', b.snapshot_id) END) AS backing,
          remote.evidence AS sourceEvidence
   FROM dataset_versions AS v
   JOIN resources AS r ON r.id = v.dataset_id
   JOIN sources AS s ON s.id = v.source_id AND s.workspace_id = r.workspace_id
   LEFT JOIN ducklake_backings AS b ON b.version_id = v.id
+  LEFT JOIN s3_backings AS o ON o.version_id = v.id
   LEFT JOIN remote_source_imports AS remote ON remote.version_id = v.id
   WHERE r.workspace_id = ? AND r.kind = 'dataset'
 `;
@@ -188,19 +199,22 @@ export class WorkspaceSession {
   readonly sources: SourceStore;
   readonly #workspace: Workspace;
   readonly #storage: LocalStorage;
+  readonly #s3?: S3Storage;
+  readonly #downloads = new Map<string, Promise<string>>();
   readonly #db: DatabaseSync;
   readonly #lock: DatabaseSync;
 
-  private constructor(workspace: Workspace, storage: LocalStorage, db: DatabaseSync, lock: DatabaseSync, tables?: ManagedTables) {
+  private constructor(workspace: Workspace, storage: LocalStorage, db: DatabaseSync, lock: DatabaseSync, tables?: ManagedTables, s3?: S3Storage) {
     this.#workspace = workspace;
     this.#storage = storage;
+    this.#s3 = s3;
     this.#db = db;
     this.#lock = lock;
-    this.runs = new RunStore(db, storage, this, tables);
+    this.runs = new RunStore(db, storage, this, tables, s3);
     this.sources = new SourceStore(db, storage, workspace.id);
   }
 
-  static async open(path: string, create: boolean, tables?: ManagedTables): Promise<WorkspaceSession> {
+  static async open(path: string, create: boolean, tables?: ManagedTables, s3?: S3Storage): Promise<WorkspaceSession> {
     const storage = new LocalStorage(path);
     await storage.prepareCatalog(create);
     const lock = acquireWriter(storage.lockPath);
@@ -226,7 +240,7 @@ export class WorkspaceSession {
       }
       await storage.ensureWorkspaceManifest(workspace.id);
 
-      const session = new WorkspaceSession(workspace, storage, db, lock, tables);
+      const session = new WorkspaceSession(workspace, storage, db, lock, tables, s3);
       for (const row of db.prepare('SELECT version_id FROM import_intents').all()) {
         await session.#settleImport(datasetVersionSchema.shape.id.parse(row.version_id));
       }
@@ -324,18 +338,24 @@ export class WorkspaceSession {
     return this.#importParquet(name, async id => ({ sourcePath, ...await this.#storage.stageParquet(sourcePath, id) }));
   }
 
-  async importSource(sourceId: string, name: string | undefined, adapter: RemoteSourceAdapter, signal: AbortSignal): Promise<DatasetVersion> {
+  async importSource(sourceId: string, name: string | undefined, adapter: RemoteSourceAdapter, signal: AbortSignal, mode?: 'copy' | 'pin'): Promise<DatasetVersion> {
     const source = this.sources.get(sourceId);
+    if (mode === 'pin' && source.kind !== 's3') throw new AppError('SOURCE_PIN_UNSUPPORTED', 'Only eligible S3 objects can be pinned.', 422);
     return this.#importParquet(name ?? source.name, async id => {
-      const { evidence } = await this.sources.read(source, adapter, signal, undefined, this.#storage.stagedParquetPath(id));
+      const imported = await this.sources.read(source, adapter, signal, undefined, this.#storage.stagedParquetPath(id), mode);
       const fingerprint = await this.#storage.fingerprintStagedParquet(id, signal);
+      if (imported.fingerprint && (fingerprint.sha256 !== imported.fingerprint.sha256 || fingerprint.bytes !== imported.fingerprint.bytes)) {
+        throw new AppError('S3_FINGERPRINT_MISMATCH', 'The staged Parquet does not match the downloaded S3 object.', 409);
+      }
+      if (mode === 'pin' && !imported.backing) throw new AppError('S3_IMMUTABLE_IDENTITY_REQUIRED', 'The source has no immutable S3 backing.', 422);
       const sourcePath = source.kind === 'http' ? source.url :
-        `postgresql-source:${source.profile}/${encodeURIComponent(source.schema)}/${encodeURIComponent(source.table)}`;
-      return { ...fingerprint, sourcePath, sourceEvidence: evidence };
+        source.kind === 's3' ? `s3-source:${source.profile}/${source.key}` :
+          `postgresql-source:${source.profile}/${encodeURIComponent(source.schema)}/${encodeURIComponent(source.table)}`;
+      return { ...fingerprint, sourcePath, sourceEvidence: imported.evidence, backing: imported.backing };
     });
   }
 
-  async #importParquet(name: string, stage: (id: string) => Promise<Pick<DatasetVersion, 'sourcePath' | 'sha256' | 'bytes' | 'sourceEvidence'>>): Promise<DatasetVersion> {
+  async #importParquet(name: string, stage: (id: string) => Promise<Pick<DatasetVersion, 'sourcePath' | 'sha256' | 'bytes' | 'sourceEvidence' | 'backing'>>): Promise<DatasetVersion> {
     const id = randomUUID();
     this.#db.prepare('INSERT INTO import_intents (version_id) VALUES (?)').run(id);
     try {
@@ -349,7 +369,7 @@ export class WorkspaceSession {
         ...staged,
         createdAt: new Date().toISOString(),
       });
-      await this.#storage.publishParquet(id);
+      if (!version.backing) await this.#storage.publishParquet(id);
       transaction(this.#db, () => this.insertDatasetVersion(version));
       return version;
     } finally {
@@ -360,7 +380,44 @@ export class WorkspaceSession {
 
   async resolveDatasetVersion(datasetId: string, versionId: string): Promise<{ version: DatasetVersion; filePath: string }> {
     const version = this.#datasetVersion({ datasetId, versionId });
-    return { version, filePath: await this.#storage.resolveParquet(version.id, version.bytes) };
+    const filePath = version.backing?.kind === 's3' ? await this.#cachedS3(version) : await this.#storage.resolveParquet(version.id, version.bytes);
+    return { version, filePath };
+  }
+
+  async #cachedS3(version: DatasetVersion): Promise<string> {
+    const pending = this.#downloads.get(version.id);
+    if (pending) return pending;
+    const download = this.#downloadS3(version);
+    this.#downloads.set(version.id, download);
+    try {
+      return await download;
+    } finally {
+      this.#downloads.delete(version.id);
+    }
+  }
+
+  async #downloadS3(version: DatasetVersion): Promise<string> {
+    if (!this.#s3 || version.backing?.kind !== 's3') throw new AppError('S3_UNAVAILABLE', 'S3 access is unavailable in this catalog.', 503);
+    const object = await this.#s3.check(version.backing, version.bytes);
+    try {
+      const path = await this.#storage.resolveParquet(version.id, version.bytes);
+      await this.#storage.settleImport(version.id, true, 'snapshot');
+      return path;
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'MANAGED_FILE_UNAVAILABLE') throw error;
+    }
+    const signal = AbortSignal.timeout(600_000);
+    await this.#storage.settleImport(version.id, false, 'snapshot');
+    try {
+      const fingerprint = await this.#s3.fingerprint(object, signal, this.#storage.stagedParquetPath(version.id, 'snapshot'));
+      if (fingerprint.bytes !== version.bytes || fingerprint.sha256 !== version.sha256) {
+        throw new AppError('S3_FINGERPRINT_MISMATCH', 'The S3 bytes do not match the published dataset fingerprint.', 409);
+      }
+      await this.#storage.publishParquet(version.id, 'snapshot');
+    } finally {
+      await this.#storage.settleImport(version.id, true, 'snapshot');
+    }
+    return this.#storage.resolveParquet(version.id, version.bytes);
   }
 
   registerPipeline(input: PipelineInput): PipelineRevision {
@@ -497,10 +554,13 @@ export class WorkspaceSession {
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(version.id, version.datasetId, sourceId, version.version, version.sha256, version.bytes, version.createdAt);
     if (version.sourceEvidence) this.sources.recordImport(version.id, version.sourceEvidence);
-    if (version.backing) {
+    if (version.backing?.kind === 'ducklake') {
       const { catalogId, schema, table, snapshotId } = version.backing;
       this.#db.prepare(`INSERT INTO ducklake_backings (version_id, catalog_id, schema_name, table_name, snapshot_id)
         VALUES (?, ?, ?, ?, ?)`).run(version.id, catalogId, schema, table, snapshotId);
+    }
+    if (version.backing?.kind === 's3') {
+      this.#db.prepare('INSERT INTO s3_backings (version_id, identity) VALUES (?, ?)').run(version.id, JSON.stringify(version.backing));
     }
   }
 

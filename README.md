@@ -103,6 +103,10 @@ pnpm test
 
 在 Studio 的「数据源」或 CLI 中登记 HTTP Parquet 和只读 PostgreSQL 表，预览来源后导入固定的 Parquet 数据版本。 [登记、连接配置与验证](docs/remote-sources.md)
 
+## 私有 S3 Parquet
+
+在 Studio 或 CLI 中登记私有 S3 Parquet、预览并导入固定副本或固定引用。Pipeline 可在批准后将候选结果提交到托管 S3 前缀。 [连接配置、版本语义与 Windows 验收](docs/s3.md)
+
 ## P2 治理与交付
 
 通过 `@data-governor/core` 登记 Pipeline 和 Query 修订，授权运行固定输入，查看验证报告，再批准提交。`@data-governor/asset` 将已提交版本、固定 Query、质量证据和用途声明封装在本地目录中。接收者导入后，可用本地数据版本和保存的规则重新核对结果。

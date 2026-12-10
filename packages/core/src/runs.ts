@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { AppError, datasetVersionSchema, duckLakeSnapshotIdSchema, qualityReportSchema, runSchema } from '@data-governor/protocol';
 import type { DatasetVersion, DuckLakeBacking, DuckLakeCommit, PipelineRevision, QualityReport, Run, StartRunInput } from '@data-governor/protocol';
 import type { LocalStorage } from '@data-governor/storage';
+import type { S3Storage } from '@data-governor/storage/s3';
 import { computeUnavailable } from './compute.ts';
 import type { CatalogCompute, ManagedTables } from './compute.ts';
 import { transaction } from './database.ts';
@@ -34,9 +35,12 @@ function interrupted(run: Run): Run {
   } };
 }
 
-function requireTargetStorage(head: DatasetVersion | undefined, managed: boolean): void {
-  if (head?.backing && !managed) {
+function requireTargetStorage(head: DatasetVersion | undefined, output: PipelineRevision['output']): void {
+  if (head?.backing?.kind === 'ducklake' && output.storage !== 'ducklake') {
     throw new AppError('DUCKLAKE_TARGET_REQUIRES_OPT_IN', 'The target Dataset requires a Pipeline output with DuckLake storage enabled.', 409);
+  }
+  if (head?.backing?.kind === 's3' && (output.storage !== 's3' || head.backing.profile !== output.s3Profile)) {
+    throw new AppError('S3_TARGET_REQUIRES_OPT_IN', 'The target Dataset requires output to its configured S3 profile.', 409);
   }
 }
 
@@ -45,16 +49,18 @@ export class RunStore {
   readonly #storage: LocalStorage;
   readonly #catalog: RunCatalog;
   readonly #tables?: ManagedTables;
+  readonly #s3?: S3Storage;
   readonly #executions = new Map<string, AbortController>();
   readonly #pythonTasks = new Map<string, Promise<void>>();
   readonly #approvals = new Map<string, Promise<Run>>();
   #approvalTail = Promise.resolve();
 
-  constructor(db: DatabaseSync, storage: LocalStorage, catalog: RunCatalog, tables?: ManagedTables) {
+  constructor(db: DatabaseSync, storage: LocalStorage, catalog: RunCatalog, tables?: ManagedTables, s3?: S3Storage) {
     this.#db = db;
     this.#storage = storage;
     this.#catalog = catalog;
     this.#tables = tables;
+    this.#s3 = s3;
   }
 
   start(input: StartRunInput, compute: CatalogCompute, shutdown: AbortSignal): { run: Run; task?: Promise<void> } {
@@ -75,10 +81,11 @@ export class RunStore {
     if (!compute.verifyDataset || (!pipeline.python && !compute.transformDataset)) throw computeUnavailable();
     if (pipeline.python && !compute.python) throw new AppError('PYTHON_UNAVAILABLE', 'Python execution requires a Windows x64 Daemon.', 503);
     if (pipeline.output.storage === 'ducklake') this.#managedTables();
+    if (pipeline.output.s3Profile) this.#managedS3().managedNamespace(pipeline.output.s3Profile);
     const targetDatasetId = pipeline.output.kind === 'existing' ? pipeline.output.datasetId : derivedDatasetId;
     if (!targetDatasetId) throw new Error('A derived Dataset identity is missing.');
     const head = this.#catalog.currentVersion(targetDatasetId);
-    requireTargetStorage(head, pipeline.output.storage === 'ducklake');
+    requireTargetStorage(head, pipeline.output);
     const run: Run = {
       id: randomUUID(), pipelineId: pipeline.id, revision: pipeline.revision, input: pipeline.input,
       targetDatasetId, targetVersionId: head?.id ?? null,
@@ -130,7 +137,10 @@ export class RunStore {
       throw new AppError('RUN_NOT_CANCELLABLE', 'The Run cannot be cancelled in its current state.', 409);
     }
     const cancelled: Run = { ...run, status: 'cancelled' };
-    this.#save(cancelled);
+    transaction(this.#db, () => {
+      this.#save(cancelled);
+      this.#db.prepare('DELETE FROM s3_approval_intents WHERE run_id = ?').run(id);
+    });
     const execution = this.#executions.get(id);
     if (execution) execution.abort();
     else await this.#settleCandidate(cancelled, String(this.#row(id).candidate_id)).catch(() => {});
@@ -138,10 +148,10 @@ export class RunStore {
     return this.get(id);
   }
 
-  async approve(id: string, approvedBy: string): Promise<Run> {
+  async approve(id: string, approvedBy: string, signal: AbortSignal): Promise<Run> {
     const pending = this.#approvals.get(id);
     if (pending) return pending;
-    const approval = this.#approvalTail.then(() => this.#publish(id, approvedBy));
+    const approval = this.#approvalTail.then(() => this.#publish(id, approvedBy, signal));
     this.#approvalTail = approval.then(() => {}, () => {});
     this.#approvals.set(id, approval);
     try {
@@ -225,7 +235,7 @@ export class RunStore {
     }
   }
 
-  async #publish(id: string, approvedBy: string): Promise<Run> {
+  async #publish(id: string, approvedBy: string, signal: AbortSignal): Promise<Run> {
     let run = this.get(id);
     if (run.status === 'succeeded') return run;
     if (run.status === 'conflicted') {
@@ -250,11 +260,15 @@ export class RunStore {
     const fingerprint = await this.#verifiedCandidate(candidateId, row.candidate_sha256, row.candidate_bytes);
     if ((head?.id ?? null) !== run.targetVersionId) {
       const conflict = this.#recordConflict(run, approvedBy, head);
+      if (pipeline.output.s3Profile) this.#db.prepare('DELETE FROM s3_approval_intents WHERE run_id = ?').run(id);
       throw new AppError('TARGET_VERSION_CONFLICT', conflict.error!.message, 409);
     }
-    requireTargetStorage(head, managed);
+    requireTargetStorage(head, pipeline.output);
     if (managed) {
-      return this.#publishManaged(this.#managedTables(), run, approvedBy, candidateId, fingerprint, head?.backing);
+      return this.#publishManaged(this.#managedTables(), run, approvedBy, candidateId, fingerprint, head?.backing?.kind === 'ducklake' ? head.backing : undefined);
+    }
+    if (pipeline.output.s3Profile) {
+      return this.#publishS3(run, approvedBy, candidateId, fingerprint, pipeline.output.s3Profile, head, signal);
     }
 
     await this.#storage.discardPublication(candidateId);
@@ -286,6 +300,42 @@ export class RunStore {
   #managedTables(): ManagedTables {
     if (!this.#tables) throw new AppError('DUCKLAKE_DISABLED', 'The Daemon operator must enable managed DuckLake tables.', 503);
     return this.#tables;
+  }
+
+  #managedS3(): S3Storage {
+    if (!this.#s3) throw new AppError('S3_UNAVAILABLE', 'Managed S3 is unavailable in this catalog.', 503);
+    return this.#s3;
+  }
+
+  async #publishS3(run: Run, approvedBy: string, candidateId: string, fingerprint: Fingerprint, profile: string,
+    head: DatasetVersion | undefined, signal: AbortSignal): Promise<Run> {
+    const s3 = this.#managedS3();
+    const namespace = s3.managedNamespace(profile);
+    if (head?.backing?.kind === 's3' && head.backing.namespace !== namespace) {
+      throw new AppError('S3_PROFILE_CHANGED', 'The S3 profile no longer identifies the target Dataset namespace.', 409);
+    }
+    const intent = transaction(this.#db, () => {
+      const existing = this.#db.prepare('SELECT namespace, approved_by FROM s3_approval_intents WHERE run_id = ?').get(run.id);
+      if (existing) return { namespace: String(existing.namespace), approvedBy: String(existing.approved_by) };
+      this.#db.prepare('INSERT INTO s3_approval_intents (run_id, namespace, approved_by) VALUES (?, ?, ?)').run(run.id, namespace, approvedBy);
+      return { namespace, approvedBy };
+    });
+    try {
+      const backing = await s3.publish(profile, intent.namespace, this.#catalog.workspace.id, candidateId,
+        this.#storage.stagedParquetPath(candidateId), fingerprint, AbortSignal.any([signal, AbortSignal.timeout(600_000)]));
+      signal.throwIfAborted();
+      const result = transaction(this.#db, () => {
+        const result = this.#recordOutput(run, intent.approvedBy, candidateId, fingerprint, head, backing);
+        this.#db.prepare('DELETE FROM s3_approval_intents WHERE run_id = ?').run(run.id);
+        return result;
+      });
+      await this.#settleCandidate(result, candidateId).catch(() => {});
+      return result;
+    } catch (error) {
+      const failure = error instanceof AppError ? error : new AppError('S3_APPROVAL_PENDING', 'Retry approval to reconcile the managed S3 candidate.', 503, true);
+      this.#save({ ...run, error: { code: failure.code, message: failure.message, retryable: failure.retryable } });
+      throw failure;
+    }
   }
 
   #pendingIntent(): ApprovalIntent | undefined {
@@ -383,7 +433,7 @@ export class RunStore {
     return committed;
   }
 
-  #recordOutput(run: Run, approvedBy: string, id: string, fingerprint: Fingerprint, head?: DatasetVersion, backing?: DuckLakeBacking): Run {
+  #recordOutput(run: Run, approvedBy: string, id: string, fingerprint: Fingerprint, head?: DatasetVersion, backing?: DatasetVersion['backing']): Run {
     const { pipeline } = this.#catalog.getPipeline(run.pipelineId, run.revision);
     const output = datasetVersionSchema.parse({
       workspaceId: this.#catalog.workspace.id, datasetId: run.targetDatasetId, id,
@@ -423,7 +473,7 @@ export class RunStore {
       await this.#storage.discardPublication(id);
       return;
     }
-    if (run.output?.backing) await this.#storage.settleImport(id, true, 'snapshot');
+    if (run.output?.backing?.kind === 'ducklake') await this.#storage.settleImport(id, true, 'snapshot');
     await this.#storage.settleImport(id, run.status === 'succeeded');
     this.#db.prepare('UPDATE runs SET candidate_id = NULL WHERE id = ?').run(run.id);
   }

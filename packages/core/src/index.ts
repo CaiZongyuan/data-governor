@@ -124,10 +124,10 @@ export class Catalog {
     });
   }
 
-  async importSource(workspacePath: string, sourceId: string, name?: string) {
-    const input = validate(importSourceInputSchema.safeParse({ workspacePath, sourceId, name }), 'Invalid source import request.');
+  async importSource(workspacePath: string, sourceId: string, name?: string, mode?: 'copy' | 'pin') {
+    const input = validate(importSourceInputSchema.safeParse({ workspacePath, sourceId, name, mode }), 'Invalid source import request.');
     return this.#withWorkspace(input.workspacePath, false, session =>
-      session.importSource(input.sourceId, input.name, this.#sourceAdapter(), this.#shutdown.signal));
+      session.importSource(input.sourceId, input.name, this.#sourceAdapter(), this.#shutdown.signal, input.mode));
   }
 
   #sourceAdapter() {
@@ -205,7 +205,7 @@ export class Catalog {
   async approveRun(workspacePath: string, runId: string, approvedBy: string): Promise<Run> {
     const id = validate(runSchema.shape.id.safeParse(runId), 'The Run ID must be a UUID.');
     const approver = validate(runSchema.shape.approvedBy.unwrap().safeParse(approvedBy), 'Invalid approval author.');
-    return this.#withWorkspace(workspacePath, false, session => session.runs.approve(id.toLowerCase(), approver));
+    return this.#withWorkspace(workspacePath, false, session => session.runs.approve(id.toLowerCase(), approver, this.#shutdown.signal));
   }
 
   async saveQuery(workspacePath: string, input: SaveQueryInput): Promise<SavedQuery> {
@@ -228,9 +228,33 @@ export class Catalog {
     return this.#withWorkspace(workspacePath, false, async session => {
       const query = session.getSavedQuery(id.toLowerCase(), selected);
       const { dataset } = query;
-      const { filePath } = await session.resolveDatasetVersion(dataset.datasetId, dataset.versionId);
-      return this.#queryFile(filePath, query, pagination);
+      return this.#queryVersion(session, dataset, { ...query, ...pagination }, this.#compute.runQuery);
     });
+  }
+
+  async queryDataset(input: QueryInput, runLocal = this.#compute.runQuery): Promise<QueryResult> {
+    const { workspacePath, datasetId, versionId, ...query } = validate(queryInputSchema.safeParse(input), 'Invalid Query request.');
+    return this.#withWorkspace(workspacePath, false, session =>
+      this.#queryVersion(session, normalizeRef({ datasetId, versionId }), query, runLocal));
+  }
+
+  async #queryVersion(session: WorkspaceSession, ref: DatasetRef, query: Pick<QueryInput, 'sql' | 'parameters' | 'limit' | 'offset'>,
+    runLocal?: CatalogCompute['runQuery']): Promise<QueryResult> {
+    const version = session.datasetVersionMetadata(ref);
+    const store = this.#compute.s3Storage;
+    const nativeQuery = this.#compute.queryS3;
+    if (version.backing?.kind === 's3' && version.backing.immutable === 'write-once' && store && nativeQuery) {
+      const object = await store.check(version.backing, version.bytes);
+      const source = store.native(object);
+      const page = source && await nativeQuery(source, { ...query, signal: this.#shutdown.signal });
+      if (page) {
+        await store.check(version.backing, version.bytes);
+        return queryResultSchema.parse(page);
+      }
+    }
+    if (!runLocal) throw computeUnavailable();
+    const { filePath } = await session.resolveDatasetVersion(ref.datasetId, ref.versionId);
+    return queryResultSchema.parse(await runLocal({ filePath, ...query }));
   }
 
   async listDashboards(workspacePath: string): Promise<SavedDashboard[]> {
@@ -361,7 +385,7 @@ export class Catalog {
       }
     }
 
-    const opening = WorkspaceSession.open(root, create, this.#tables);
+    const opening = WorkspaceSession.open(root, create, this.#tables, this.#compute.s3Storage);
     this.#workspaces.set(root, opening);
     try {
       const session = await opening;

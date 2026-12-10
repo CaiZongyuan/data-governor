@@ -54,7 +54,7 @@ export type CatalogAccess = Pick<Catalog,
   'saveQuery' | 'getSavedQuery' | 'runSavedQuery' | 'getAssetExportSource' | 'recordAssetRelease' |
   'getAssetRelease' | 'importAssetVersion' | 'verifyImportedAsset' | 'close' |
   'listDashboards' | 'getDashboard' | 'saveDashboard' |
-  'listSources' | 'registerSource' | 'previewSource' | 'importSource' |
+  'listSources' | 'registerSource' | 'previewSource' | 'importSource' | 'queryDataset' |
   'attachPiSession' | 'submitFeedback' | 'feedbackInbox' | 'markFeedbackRead'
 >;
 
@@ -166,9 +166,8 @@ export function createApp(options: {
     return c.json(datasetVersionSchema.parse(await catalog.importDataset(input)), 201);
   });
   app.post(routes.executeQuery, async c => {
-    const { workspacePath, datasetId, versionId, ...query } = await readWorkspace(c, queryInputSchema);
-    const { filePath } = await catalog.resolveDatasetVersion(workspacePath, datasetId, versionId);
-    return c.json(queryResultSchema.parse(await runQuery({ filePath, ...query })));
+    const input = await readWorkspace(c, queryInputSchema);
+    return c.json(queryResultSchema.parse(await catalog.queryDataset(input, async query => runQuery(query))));
   });
 
   app.use('/api/v1/sources/*', bodyLimit({
@@ -192,8 +191,8 @@ export function createApp(options: {
     return c.json(await catalog.previewSource(workspacePath, sourceId, limit));
   });
   app.post(sourceRoutes.import, async c => {
-    const { workspacePath, sourceId, name } = await readWorkspace(c, importSourceInputSchema);
-    return c.json(await catalog.importSource(workspacePath, sourceId, name), 201);
+    const { workspacePath, sourceId, name, mode } = await readWorkspace(c, importSourceInputSchema);
+    return c.json(await catalog.importSource(workspacePath, sourceId, name, mode), 201);
   });
 
   app.get('/studio', c => serveStudioFile(c, studioDirectory));

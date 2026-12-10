@@ -59,6 +59,9 @@ importers:
       esbuild:
         specifier: 0.27.7
         version: 0.27.7
+      opendal:
+        specifier: 0.50.0
+        version: 0.50.0
     optionalDependencies:
       node-win-x64:
         specifier: 24.18.0
@@ -160,6 +163,9 @@ importers:
       '@data-governor/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@data-governor/storage':
+        specifier: workspace:*
+        version: link:../storage
       '@duckdb/node-api':
         specifier: 1.4.5-r.1
         version: 1.4.5-r.1
@@ -209,6 +215,9 @@ importers:
       '@data-governor/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@data-governor/storage':
+        specifier: workspace:*
+        version: link:../storage
       '@hono/node-server':
         specifier: 1.19.19
         version: 1.19.19(hono@4.13.24)
@@ -257,6 +266,12 @@ importers:
       '@data-governor/protocol':
         specifier: workspace:*
         version: link:../protocol
+      opendal:
+        specifier: 0.50.0
+        version: 0.50.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
 packages:
 
@@ -549,6 +564,44 @@ packages:
   '@observablehq/plot@0.6.19':
     resolution: {integrity: sha512-8Tg8+doIBDKTG6gL9Px7Tws+Tuni+bwjhaJufAKR3V8HFi2dtGQf57fH0UKwOrMYgjmEdX2PP1E4LIi7gyhgYw==}
     engines: {node: '>=12'}
+
+  '@opendal/lib-darwin-arm64@0.50.0':
+    resolution: {integrity: sha512-vhl4ZnRcIqLIzUQ4/MA3fXsIO8ex+qDb9VUVKIlwVYl/xHGspxnp3CZrH8M822T8qy1jOGfXE/410+qfal7bYg==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@opendal/lib-darwin-x64@0.50.0':
+    resolution: {integrity: sha512-MUbwAcX9PPInCYuC4y+hCy0zpS8J7VkJwKoE3hqNGqZnKK8dRD2tYZ4MoS6fOoBz7aacILXe8hCfbR2jkNTWIw==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@opendal/lib-linux-arm64-musl@0.50.0':
+    resolution: {integrity: sha512-lyFbLwbrjgbO7SQFJ4iKQpDTONraRsMsnJuKOc6NWhUc18TjOJlbyoejdxAJ0eRvqiuJ4Gqr+ej5/wfhPjUYSA==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@opendal/lib-linux-x64-gnu@0.50.0':
+    resolution: {integrity: sha512-sJyDJ1LNK+nFgvxXOpqR4WkguHXAGwxKWgtxvSKLakl3723QA5DzCQCCSS1yEhuc9J2BVokGT1r4FwOiZAT9lw==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@opendal/lib-win32-arm64-msvc@0.50.0':
+    resolution: {integrity: sha512-cApAYWHiHeXyLWLRQHxn33l2z544tOiBN9EmEBGpjtmcAGPelIKcsUg5KASxokulSXMfr5jh0CF8kATMlXk7vg==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@opendal/lib-win32-x64-msvc@0.50.0':
+    resolution: {integrity: sha512-iDQ/6YhJ0AzATeVmh5ePWVmIhuhUtshKRIGqvF07PgCmU7pLUyEVLwipF12kBsoHa1LNrK0bDrnDfHK7B/m+XA==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [win32]
 
   '@oxlint/binding-android-arm-eabi@1.97.0':
     resolution: {integrity: sha512-5uklqjkask/3kyCF7I3rVFm2BcjaytqwDIjGRU1uuW3FrpC5/xrXcY5hsrT8fIfr4IihBU2JBUkVn3fGFDtSTg==}
@@ -1621,6 +1674,10 @@ packages:
   once@1.4.0:
     resolution: {integrity: sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==}
 
+  opendal@0.50.0:
+    resolution: {integrity: sha512-h8L+c53J08hUkEMOpLga952W2n4tTccUHoDMbv2EjmM7ragXDT6udkj7JqJNQAcR51UoEcDgCnIHgZLBZQbwTA==}
+    engines: {node: '>= 10'}
+
   oxlint@1.97.0:
     resolution: {integrity: sha512-0BSyNQtxjPxmp1e+suEfyKdNtT6b8oaMyeQy1kf1dO4slkJq2JOgdKsLGXBTZRtTtjXKhC6rEkkd731+6u4law==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -2224,6 +2281,24 @@ snapshots:
       d3: 7.9.2
       interval-tree-1d: 1.0.4
       isoformat: 0.2.1
+
+  '@opendal/lib-darwin-arm64@0.50.0':
+    optional: true
+
+  '@opendal/lib-darwin-x64@0.50.0':
+    optional: true
+
+  '@opendal/lib-linux-arm64-musl@0.50.0':
+    optional: true
+
+  '@opendal/lib-linux-x64-gnu@0.50.0':
+    optional: true
+
+  '@opendal/lib-win32-arm64-msvc@0.50.0':
+    optional: true
+
+  '@opendal/lib-win32-x64-msvc@0.50.0':
+    optional: true
 
   '@oxlint/binding-android-arm-eabi@1.97.0':
     optional: true
@@ -3170,6 +3245,15 @@ snapshots:
   once@1.4.0:
     dependencies:
       wrappy: 1.0.2
+
+  opendal@0.50.0:
+    optionalDependencies:
+      '@opendal/lib-darwin-arm64': 0.50.0
+      '@opendal/lib-darwin-x64': 0.50.0
+      '@opendal/lib-linux-arm64-musl': 0.50.0
+      '@opendal/lib-linux-x64-gnu': 0.50.0
+      '@opendal/lib-win32-arm64-msvc': 0.50.0
+      '@opendal/lib-win32-x64-msvc': 0.50.0
 
   oxlint@1.97.0:
     optionalDependencies:

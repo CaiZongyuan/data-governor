@@ -2,7 +2,10 @@ import { stat } from 'node:fs/promises';
 import { quotedIdentifier, quotedString } from '@duckdb/node-api';
 import { AppError } from '@data-governor/protocol';
 import type { RemoteSource } from '@data-governor/protocol/sources';
+import { S3Storage } from '@data-governor/storage/s3';
 import { runQuery } from '../index.ts';
+import type { ReadQuery } from '../index.ts';
+import { queryS3Parquet } from '../s3.ts';
 import { createInstance, duckDBPath } from '../runtime.ts';
 import { downloadHttpSource, httpSourceUrl, validateHttpSource } from './http.ts';
 import { exportPostgresSource, postgresProfile } from './postgres.ts';
@@ -42,7 +45,9 @@ async function convertCsv(csv: string, parquet: string, columns: ExportColumn[],
   }
 }
 
-export function createRemoteSourceAdapter(env: NodeJS.ProcessEnv = process.env) {
+const s3PreviewMaxBytes = 64 * 1024 ** 2;
+
+export function createRemoteSourceAdapter(env: NodeJS.ProcessEnv = process.env, s3 = new S3Storage(env)) {
   let active = 0;
 
   async function transfer<T>(shutdown: AbortSignal, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -66,6 +71,10 @@ export function createRemoteSourceAdapter(env: NodeJS.ProcessEnv = process.env) 
   return {
     register(source: RemoteSource, shutdown: AbortSignal) {
       return transfer(shutdown, async signal => {
+        if (source.kind === 's3') {
+          const { namespace } = await s3.inspect(source);
+          return { ...source, namespace };
+        }
         if (source.kind === 'postgres') {
           postgresProfile(source, env);
           return source;
@@ -75,8 +84,33 @@ export function createRemoteSourceAdapter(env: NodeJS.ProcessEnv = process.env) 
         return normalized;
       });
     },
-    read(source: RemoteSource, files: { parquet: string; csv: string }, limit: number | undefined, shutdown: AbortSignal) {
+    read(source: RemoteSource, files: { parquet: string; csv: string }, limit: number | undefined, shutdown: AbortSignal, mode?: 'copy' | 'pin') {
       return transfer(shutdown, async signal => {
+        const preview = { sql: 'SELECT * FROM data LIMIT $1', parameters: [limit === undefined ? 0 : limit + 1],
+          limit: limit ?? 1, offset: 0, signal, materialized: true };
+        if (source.kind === 's3') {
+          const object = await s3.inspect(source);
+          const backing = mode === 'pin' ? s3.backing(object, false, source.objectVersion !== undefined) : undefined;
+          const evidence = {
+            kind: source.kind, sourceId: source.id, readAt: new Date().toISOString(), profile: object.profile,
+            key: object.key, namespace: object.namespace, etag: object.etag, objectVersion: object.objectVersion,
+          };
+          if (limit !== undefined && !source.objectVersion) {
+            const native = s3.native(object);
+            const page = native && await queryS3Parquet(native, preview, env.DG_HTTPFS_EXTENSION ?? '');
+            if (page) {
+              await s3.check(s3.backing(object), object.bytes);
+              return { page, evidence };
+            }
+          }
+          if (limit !== undefined && object.bytes > s3PreviewMaxBytes) {
+            throw new AppError('S3_PREVIEW_TOO_LARGE', 'Staged S3 previews are limited to 64 MiB. Import the object and query the resulting version.', 413);
+          }
+          const fingerprint = await s3.fingerprint(object, signal, files.parquet);
+          const page = await parquetPage(files.parquet, preview);
+          if (backing) await s3.check(backing, object.bytes);
+          return { evidence, page, backing, fingerprint };
+        }
         const evidence = source.kind === 'http' ? await downloadHttpSource(source, files.parquet, signal) : await (async () => {
           const { columns, readAt, rowCount } = await exportPostgresSource(source, env, files.csv, (limit ?? sourceRowLimit) + 1, signal);
           if (rowCount > sourceRowLimit) {
@@ -85,17 +119,20 @@ export function createRemoteSourceAdapter(env: NodeJS.ProcessEnv = process.env) 
           await convertCsv(files.csv, files.parquet, columns, rowCount, signal);
           return { kind: source.kind, sourceId: source.id, profile: source.profile, schema: source.schema, table: source.table, readAt, rowCount };
         })();
-        try {
-          // Binding LIMIT 0 checks the Parquet metadata before a copy can become a Dataset Version.
-          const page = await runQuery({ filePath: files.parquet, sql: 'SELECT * FROM data LIMIT $1', parameters: [limit === undefined ? 0 : limit + 1],
-            limit: limit ?? 1, offset: 0, signal });
-          signal.throwIfAborted();
-          return { evidence, page };
-        } catch (error) {
-          if (error instanceof AppError && error.code === 'QUERY_RESULT_TOO_LARGE') throw error;
-          throw new AppError('INVALID_SOURCE_PARQUET', 'The source could not be read as Parquet.', 422);
-        }
+        return { evidence, page: await parquetPage(files.parquet, preview) };
       });
     },
   };
+}
+
+async function parquetPage(filePath: string, input: ReadQuery) {
+  try {
+    // Binding LIMIT 0 checks Parquet metadata before a copy can become a Dataset Version.
+    const page = await runQuery({ filePath, ...input });
+    input.signal?.throwIfAborted();
+    return page;
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'QUERY_RESULT_TOO_LARGE') throw error;
+    throw new AppError('INVALID_SOURCE_PARQUET', 'The source could not be read as Parquet.', 422);
+  }
 }

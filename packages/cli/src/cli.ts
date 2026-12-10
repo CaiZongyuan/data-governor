@@ -40,9 +40,10 @@ const help = `Data Governor
   open-data dataset import <path> [--workspace <path>] [--format parquet] [--name <name>] [--json]
   open-data source register-http <url> --name <name> [--allow-local] [--workspace <path>]
   open-data source register-postgres <profile> --schema <schema> --table <table> --name <name> [--workspace <path>]
+  open-data source register-s3 <profile> --key <key> --name <name> [--object-version <id>] [--workspace <path>]
   open-data source list [--workspace <path>]
   open-data source preview <sourceId> [--limit <n>] [--workspace <path>]
-  open-data source import <sourceId> [--name <name>] [--workspace <path>]
+  open-data source import <sourceId> [--name <name>] [--pin] [--workspace <path>]
   open-data query run --dataset <datasetId>@<versionId> --file <sql> [--workspace <path>]
                       [--parameters <json-array>] [--limit <n>] [--offset <n>] [--json]
   open-data query saved <queryId> [--revision <n>] [--limit <n>] [--offset <n>] [--workspace <path>]
@@ -196,6 +197,7 @@ async function main(args: string[]): Promise<void> {
         python: { type: 'string' }, uv: { type: 'string' }, 'script-sha256': { type: 'string' },
         'lock-sha256': { type: 'string' }, 'idempotency-key': { type: 'string' },
         'allow-local': { type: 'boolean' }, schema: { type: 'string' }, table: { type: 'string' },
+        key: { type: 'string' }, 'object-version': { type: 'string' }, pin: { type: 'boolean' },
       },
     });
     if (values.help || !positionals.length) {
@@ -212,7 +214,8 @@ async function main(args: string[]): Promise<void> {
       'dataset import': ['workspace', 'format', 'name'],
       'source register-http': ['workspace', 'name', 'allow-local'],
       'source register-postgres': ['workspace', 'name', 'schema', 'table'],
-      'source list': ['workspace'], 'source preview': ['workspace', 'limit'], 'source import': ['workspace', 'name'],
+      'source register-s3': ['workspace', 'name', 'key', 'object-version'],
+      'source list': ['workspace'], 'source preview': ['workspace', 'limit'], 'source import': ['workspace', 'name', 'pin'],
       'query run': ['workspace', 'dataset', 'file', 'parameters', 'limit', 'offset'],
       'query saved': ['workspace', 'revision', 'limit', 'offset'],
       'catalog list': ['workspace'], 'dataset profile': ['workspace'], 'resource register': ['workspace'],
@@ -229,7 +232,7 @@ async function main(args: string[]): Promise<void> {
     }
     const takesPath = ['workspace create', 'dataset import', 'dataset profile', 'resource register', 'run status', 'query saved', 'asset download', 'feedback submit',
       'python prepare', 'python run', 'python cancel',
-      'source register-http', 'source register-postgres', 'source preview', 'source import'];
+      'source register-http', 'source register-postgres', 'source register-s3', 'source preview', 'source import'];
     if (path !== undefined && !takesPath.includes(name)) {
       usage(`Unexpected positional argument for ${name}`);
     }
@@ -255,6 +258,12 @@ async function main(args: string[]): Promise<void> {
           schema: required(values.schema, '--schema'), table: required(values.table, '--table'),
         }), json);
         break;
+      case 'source register-s3':
+        writeResult(await registerSource(workspacePath, {
+          kind: 's3', name: required(values.name, '--name'), profile: required(path, 'S3 profile'),
+          key: required(values.key, '--key'), objectVersion: values['object-version'],
+        }), json);
+        break;
       case 'source list':
         writeResult(await listSources(workspacePath), json);
         break;
@@ -262,7 +271,7 @@ async function main(args: string[]): Promise<void> {
         writeResult(await previewSource(workspacePath, required(path, 'Source ID'), integerOption(values.limit, 'limit')), json);
         break;
       case 'source import':
-        writeResult(await importSource(workspacePath, required(path, 'Source ID'), values.name), json);
+        writeResult(await importSource(workspacePath, required(path, 'Source ID'), values.name, values.pin ? 'pin' : undefined), json);
         break;
       case 'query run': {
         const input = queryInputSchema.safeParse({

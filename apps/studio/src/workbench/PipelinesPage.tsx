@@ -36,7 +36,8 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
   const [kind, setKind] = useState<'existing' | 'new'>(initial?.output.kind ?? 'existing');
   const [targetId, setTargetId] = useState(initial?.output.kind === 'existing' ? initial.output.datasetId : preset?.datasetId ?? '');
   const [targetName, setTargetName] = useState(initial?.output.kind === 'new' ? initial.output.name : '');
-  const [outputStorage, setOutputStorage] = useState<'parquet' | 'ducklake'>(initial?.output.storage ?? 'parquet');
+  const [outputStorage, setOutputStorage] = useState<'parquet' | 'ducklake' | 's3'>(initial?.output.storage ?? 'parquet');
+  const [s3Profile, setS3Profile] = useState(initial?.output.s3Profile ?? '');
   const [sql, setSql] = useState(initial?.sql ?? 'SELECT * FROM data');
   const [parameters, setParameters] = useState(JSON.stringify(initial?.parameters ?? []));
   const [executor, setExecutor] = useState<'sql' | 'python'>(initial?.python ? 'python' : 'sql');
@@ -60,7 +61,8 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
   }
   const source = data.datasets.find(dataset => dataset.id === sourceId);
   const input = source ? { datasetId: source.datasetId, versionId: source.id } : registered?.input.versionId === sourceId ? registered.input : null;
-  const storage = outputStorage === 'ducklake' ? { storage: outputStorage } : {};
+  const storage = outputStorage === 's3' ? { storage: outputStorage, s3Profile: s3Profile.trim() } :
+    outputStorage === 'ducklake' ? { storage: outputStorage } : {};
   const output = kind === 'existing' ? { kind, datasetId: targetId, ...storage } : { kind, name: targetName.trim(), ...storage };
   const currentTarget = output.kind === 'existing' ? latestTargets.get(output.datasetId) : undefined;
   const revisionLabel = registered ? `已登记 r${registered.revision}` : '流程草稿';
@@ -187,10 +189,16 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
             <Input value={targetName} onValueChange={setTargetName} maxLength={255} disabled={busy} />
           </label>}
           <label className="wb-field">输出存储
-            <select value={outputStorage} onChange={event => setOutputStorage(event.target.value === 'ducklake' ? 'ducklake' : 'parquet')} disabled={busy}>
-              <option value="parquet">Parquet</option><option value="ducklake">DuckLake</option>
+            <select value={outputStorage} onChange={event => {
+              const selected = event.target.value;
+              setOutputStorage(selected === 'ducklake' || selected === 's3' ? selected : 'parquet');
+            }} disabled={busy}>
+              <option value="parquet">Parquet</option><option value="ducklake">DuckLake</option><option value="s3">S3 Parquet</option>
             </select>
           </label>
+          {outputStorage === 's3' && <label className="wb-field">S3 连接配置名称
+            <Input value={s3Profile} onValueChange={setS3Profile} pattern="[A-Z][A-Z0-9_]{0,47}" maxLength={48} disabled={busy} />
+          </label>}
         </div>
       </Panel>
     </div>
@@ -213,7 +221,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
             ['流程修订', <code>{registered.name} @ r{registered.revision}</code>],
             ['输入版本', <code>{referenceLabel(data.datasets, registered.input)}</code>],
             ['输出目标', registered.output.kind === 'new' ? registered.output.name : currentTarget ? datasetLabel(currentTarget) : registered.output.datasetId],
-            ...(registered.output.storage ? [['存储', 'DuckLake'] as [string, string]] : []),
+            ...(registered.output.storage ? [['存储', registered.output.storage === 's3' ? `S3 · ${registered.output.s3Profile}` : 'DuckLake'] as [string, string]] : []),
             ['质量规则', `${registered.contract.length} 条`],
           ]} />
           {registered.python && <Facts facts={[

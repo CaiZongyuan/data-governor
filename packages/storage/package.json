@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
-  "dependencies": { "@data-governor/protocol": "workspace:*" }
+  "exports": { ".": "./src/index.ts", "./s3": "./src/s3.ts" },
+  "dependencies": {
+    "@data-governor/protocol": "workspace:*",
+    "opendal": "0.50.0",
+    "zod": "4.6.7"
+  }
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { s3IdentitySchema, s3KeySchema, s3ObjectVersionSchema, s3ProfileSchema } from './s3.ts';
 
 const sourcePrefix = '/api/v1/sources';
 export const sourceRoutes = {
@@ -19,11 +20,13 @@ export const postgresTableSchema = z.strictObject({ schema: identifier, table: i
 
 const httpSourceInput = z.strictObject({ kind: z.literal('http'), name, url });
 const postgresSourceInput = postgresTableSchema.extend({ kind: z.literal('postgres'), name, profile: postgresProfileSchema });
-export const remoteSourceInputSchema = z.discriminatedUnion('kind', [httpSourceInput, postgresSourceInput]);
+const s3SourceInput = z.strictObject({ kind: z.literal('s3'), name, profile: s3ProfileSchema, key: s3KeySchema, objectVersion: s3ObjectVersionSchema.optional() });
+export const remoteSourceInputSchema = z.discriminatedUnion('kind', [httpSourceInput, postgresSourceInput, s3SourceInput]);
 const sourceIdentity = { id, createdAt: z.iso.datetime() };
 export const remoteSourceSchema = z.discriminatedUnion('kind', [
   httpSourceInput.extend({ ...sourceIdentity, localApproved: z.boolean() }),
   postgresSourceInput.extend(sourceIdentity),
+  s3SourceInput.extend({ ...sourceIdentity, namespace: s3IdentitySchema.shape.namespace.optional() }),
 ]);
 export const remoteSourcesSchema = z.array(remoteSourceSchema);
 
@@ -32,7 +35,7 @@ export const registerSourceInputSchema = listSourcesInputSchema.extend({ source:
 export const approveHttpInputSchema = listSourcesInputSchema.extend({ source: httpSourceInput });
 const sourceRequest = listSourcesInputSchema.extend({ sourceId: id });
 export const previewSourceInputSchema = sourceRequest.extend({ limit: z.number().int().min(1).max(100).default(25) });
-export const importSourceInputSchema = sourceRequest.extend({ name: name.optional() });
+export const importSourceInputSchema = sourceRequest.extend({ name: name.optional(), mode: z.enum(['copy', 'pin']).optional() });
 
 const readEvidence = { sourceId: id, readAt: z.iso.datetime() };
 export const sourceEvidenceSchema = z.discriminatedUnion('kind', [
@@ -43,6 +46,7 @@ export const sourceEvidenceSchema = z.discriminatedUnion('kind', [
   postgresTableSchema.extend({
     ...readEvidence, kind: z.literal('postgres'), profile: postgresProfileSchema, rowCount: z.number().int().nonnegative(),
   }),
+  s3IdentitySchema.extend({ ...readEvidence, kind: z.literal('s3') }),
 ]);
 
 export type RemoteSourceInput = z.infer<typeof remoteSourceInputSchema>;

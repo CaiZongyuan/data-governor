@@ -106,7 +106,7 @@ test('Pi feedback matches an exact revision and session, survives restart, and m
   const catalogPath = join(workspacePath, '.opendata', 'catalog.sqlite');
   {
     using db = new DatabaseSync(catalogPath);
-    db.exec(`DROP TABLE remote_source_imports; DROP TABLE registered_remote_sources;
+    db.exec(`DROP TABLE s3_approval_intents; DROP TABLE s3_backings; DROP TABLE remote_source_imports; DROP TABLE registered_remote_sources;
       DROP TABLE ducklake_approval_intent; DROP TABLE ducklake_backings;
       DROP INDEX dashboard_workspace; DROP TABLE feedback; DROP TABLE pi_sessions; PRAGMA user_version = 3`);
   }
@@ -190,7 +190,7 @@ test('Pi feedback matches an exact revision and session, survives restart, and m
   }
   {
     using db = new DatabaseSync(catalogPath);
-    db.exec(`DROP TABLE remote_source_imports; DROP TABLE registered_remote_sources;
+    db.exec(`DROP TABLE s3_approval_intents; DROP TABLE s3_backings; DROP TABLE remote_source_imports; DROP TABLE registered_remote_sources;
       DROP TABLE ducklake_approval_intent; DROP TABLE ducklake_backings;
       DROP INDEX dashboard_workspace; PRAGMA user_version = 4`);
   }

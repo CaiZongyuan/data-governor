@@ -16,7 +16,8 @@
     "@electron/asar": "4.3.4",
     "@electron/fuses": "2.1.3",
     "electron": "45.7.0",
-    "esbuild": "0.27.7"
+    "esbuild": "0.27.7",
+    "opendal": "0.50.0"
   },
   "optionalDependencies": {
     "node-win-x64": "24.18.0"

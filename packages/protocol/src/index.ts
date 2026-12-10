@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sourceEvidenceSchema } from './sources.ts';
+import { s3BackingSchema, s3ProfileSchema } from './s3.ts';
 
 export const protocolVersion = 1;
 export const apiPrefix = '/api/v1';
@@ -50,7 +51,7 @@ export const datasetVersionSchema = z.strictObject({
   sha256: z.hash('sha256'),
   bytes: z.number().int().nonnegative(),
   createdAt: z.iso.datetime(),
-  backing: duckLakeBackingSchema.optional(),
+  backing: z.union([duckLakeBackingSchema, s3BackingSchema]).optional(),
   sourceEvidence: sourceEvidenceSchema.optional(),
 });
 
@@ -135,10 +136,11 @@ export const profileSchema = z.strictObject({
   columns: z.array(columnSchema.extend({ missing: count, distinct: count })),
 });
 
+const outputStorage = { storage: z.enum(['ducklake', 's3']).optional(), s3Profile: s3ProfileSchema.optional() };
 const outputSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('existing'), datasetId: id, storage: z.literal('ducklake').optional() }),
-  z.strictObject({ kind: z.literal('new'), name, storage: z.literal('ducklake').optional() }),
-]);
+  z.strictObject({ kind: z.literal('existing'), datasetId: id, ...outputStorage }),
+  z.strictObject({ kind: z.literal('new'), name, ...outputStorage }),
+]).refine(value => (value.storage === 's3') === (value.s3Profile !== undefined), 'S3 output requires a named profile');
 const sqlInput = queryInputSchema.pick({ sql: true, parameters: true });
 const sha256 = z.hash('sha256').transform(digest => digest.toLowerCase());
 export const pythonEnvironmentRefSchema = z.strictObject({
