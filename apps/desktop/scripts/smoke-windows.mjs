@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -54,6 +55,11 @@ async function openPage(socketUrl) {
 
 if (process.platform !== 'win32') throw new Error('Run the package smoke test on Windows.');
 const executable = process.argv[2] ?? await readFile(new URL('../dist/latest-win-x64.txt', import.meta.url), 'utf8');
+for (const filename of ['supervisor.py', 'windows_job.py']) {
+  const source = new URL(`../../../packages/daemon/src/python/${filename}`, import.meta.url);
+  const packaged = join(dirname(executable), 'resources', 'backend', 'packages', 'daemon', 'src', filename);
+  assert.deepEqual(await readFile(packaged), await readFile(source));
+}
 const systemRoot = process.env.SystemRoot;
 assert.ok(systemRoot);
 const temp = resolve(tmpdir());
@@ -95,16 +101,16 @@ function studioPost(page, path, body) {
   })()`);
 }
 
-function cli(args) {
+function cli(args, timeout = 20_000) {
   const path = fileURLToPath(new URL('../../../packages/cli/src/cli.ts', import.meta.url));
-  return JSON.parse(execFileSync(process.execPath, [path, '--json', ...args], { env, windowsHide: true, timeout: 20_000, encoding: 'utf8' }));
+  return JSON.parse(execFileSync(process.execPath, [path, '--json', ...args], { env, windowsHide: true, timeout, encoding: 'utf8' }));
 }
 
 try {
   const fixture = await DuckDBInstance.create(':memory:');
   const db = await fixture.connect();
   try {
-    await db.run(`COPY (SELECT 17::INTEGER AS id) TO ${quotedString(parquet.replaceAll('\\', '/'))} (FORMAT PARQUET)`);
+    await db.run(`COPY (SELECT * FROM (VALUES (17), (18)) AS fixture(id)) TO ${quotedString(parquet.replaceAll('\\', '/'))} (FORMAT PARQUET)`);
   } finally {
     db.closeSync();
     fixture.closeSync();
@@ -153,7 +159,32 @@ try {
     return ['running', 'validating'].includes(run.body.status) ? undefined : run.body;
   }, 'the candidate', 30_000);
   assert.equal(candidate.status, 'awaiting_approval');
-  assert.equal(candidate.report.rowCount, 1);
+  assert.equal(candidate.report.rowCount, 2);
+  if (process.env.DG_TEST_PYTHON) {
+    const script = fileURLToPath(new URL('../../../tests/fixtures/python-pipeline.py', import.meta.url));
+    const hash = createHash('sha256').update(await readFile(script)).digest('hex');
+    const { environmentId, scriptSha256, environmentSha256 } = cli(['python', 'prepare', script, '--python', process.env.DG_TEST_PYTHON,
+      '--script-sha256', hash, '--author', 'Desktop smoke', '--workspace', workspace], 120_000);
+    const python = await studioPost(reopened.page, studioRoutes.registerPipeline, {
+      workspacePath: workspace, name: 'Packaged Python', input: dataset, output: { kind: 'new', name: 'Packaged Python output' },
+      python: { environmentId, scriptSha256, environmentSha256 },
+      contract: [{ id: 'id-present', severity: 'error', kind: 'not-null', column: 'id' }],
+    });
+    assert.equal(python.status, 201, JSON.stringify(python.body));
+    const execution = await studioPost(reopened.page, studioRoutes.startRun, {
+      workspacePath: workspace, pipelineId: python.body.id, revision: python.body.revision,
+      executor: 'python', authorizedBy: 'Desktop smoke', idempotencyKey: 'desktop-python-smoke',
+    });
+    assert.equal(execution.status, 202, JSON.stringify(execution.body));
+    const pythonCandidate = await waitFor(async () => {
+      const run = await studioPost(reopened.page, studioRoutes.getRun, { workspacePath: workspace, runId: execution.body.id });
+      assert.equal(run.status, 200);
+      return ['running', 'validating'].includes(run.body.status) ? undefined : run.body;
+    }, 'the packaged Python candidate', 30_000);
+    assert.equal(pythonCandidate.status, 'awaiting_approval', JSON.stringify(pythonCandidate.error));
+    assert.equal(pythonCandidate.report.rowCount, 2);
+    console.log('Packaged Daemon prepared and ran the Windows Python supervisor.');
+  }
   await reopened.page.evaluate(`location.href = ${JSON.stringify(`/studio/?workspace=${encodeURIComponent(workspace)}&view=dashboard`)}`);
   await waitFor(() => reopened.page.evaluate('Boolean(document.querySelector("main h1")?.innerText.includes("Dashboard"))'), 'the Dashboard view');
   await closeWindow(reopened);

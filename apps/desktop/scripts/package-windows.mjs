@@ -28,6 +28,7 @@ const executable = join(output, 'Data Governor.exe');
 const resources = join(output, 'resources');
 const backend = join(resources, 'backend');
 const daemon = 'packages/daemon/src/main.mjs';
+const daemonSource = require.resolve('@data-governor/daemon/main');
 const bundle = { bundle: true, platform: 'node', target: 'node24', format: 'esm' };
 
 try {
@@ -48,7 +49,7 @@ try {
 
   await build({
     ...bundle,
-    entryPoints: { 'launch': join(shell, 'launch.ts'), [daemon.slice(0, -4)]: require.resolve('@data-governor/daemon/main') },
+    entryPoints: { 'launch': join(shell, 'launch.ts'), [daemon.slice(0, -4)]: daemonSource },
     outdir: backend,
     outExtension: { '.js': '.mjs' },
     external: ['@duckdb/node-api'],
@@ -56,6 +57,10 @@ try {
   });
   // Keep the Client's daemon self-resolution and the Daemon's relative Studio path.
   await writeFile(join(backend, 'package.json'), JSON.stringify({ name: '@data-governor/daemon', exports: { './main': `./${daemon}` } }));
+  // The executor resolves its Python files relative to the bundled Daemon entry.
+  for (const filename of ['supervisor.py', 'windows_job.py']) {
+    await cp(join(dirname(daemonSource), 'python', filename), join(backend, dirname(daemon), filename));
+  }
   await cp(studio, join(backend, 'apps/studio/dist'), { recursive: true });
   const node = dirname(require.resolve('node-win-x64/package.json'));
   await cp(join(node, 'bin/node.exe'), join(backend, 'node.exe'));

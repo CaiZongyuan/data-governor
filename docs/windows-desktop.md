@@ -26,3 +26,5 @@ Desktop 与 CLI 使用同一个 `DG_HOME`。Windows 默认目录为 `%LOCALAPPDA
 ## 本机验收
 
 构建便携包后运行 `pnpm desktop:smoke`。脚本以隔离的 `DG_HOME` 启动最新的 Windows 包，在从 `PATH` 移除系统 Node.js 的环境中运行 Electron。测试经 Studio 会话创建 Workspace、从 CLI 导入 Parquet，并在 Studio 窗口关闭后检查 Run 继续执行。随后重新打开窗口检查待审批候选与 Dashboard，最后验证附着到从 CLI 先启动的 Daemon。脚本结束时停止验收用 Daemon 并删除临时数据。
+
+将 `DG_TEST_PYTHON` 设为独立 Windows x64 CPython 的 `python.exe` 路径，可同时验证随包分发的 Python 监督程序。测试会通过同一个 Daemon 准备本地夹具、运行 Pipeline，并检查待审批的 Parquet 候选。 [解释器准备说明](python-executor.md)
