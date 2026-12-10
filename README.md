@@ -70,6 +70,8 @@ Pi 可加载原生工具获取相同的资源和链接，并在绑定的 Pi 会�
 
 ## Windows 上运行
 
+要在 Electron 窗口中使用 Studio，可按 Windows Desktop 指南构建并启动便携包。[Windows Desktop](docs/windows-desktop.md)
+
 使用 `.node-version` 中的 Node.js 24 版本及 `package.json` 中的 pnpm 版本。在仓库根目录安装依赖，然后创建 Workspace 并导入本地 Parquet。
 
 ```powershell

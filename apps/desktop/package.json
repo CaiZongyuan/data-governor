@@ -1,0 +1,24 @@
+{
+  "name": "@data-governor/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "package:win": "node scripts/package-windows.mjs",
+    "smoke:win": "node scripts/smoke-windows.mjs",
+    "start": "node scripts/start.mjs"
+  },
+  "devDependencies": {
+    "@data-governor/client": "workspace:*",
+    "@data-governor/daemon": "workspace:*",
+    "@data-governor/protocol": "workspace:*",
+    "@duckdb/node-api": "1.4.5-r.1",
+    "@electron/asar": "4.3.4",
+    "@electron/fuses": "2.1.3",
+    "electron": "45.7.0",
+    "esbuild": "0.27.7"
+  },
+  "optionalDependencies": {
+    "node-win-x64": "24.18.0"
+  }
+}

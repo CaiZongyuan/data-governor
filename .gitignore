@@ -2,4 +2,5 @@
 .worktrees/
 node_modules/
 apps/studio/dist/
+apps/desktop/dist/
 examples/nyc-taxi/data/
