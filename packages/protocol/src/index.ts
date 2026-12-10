@@ -89,3 +89,91 @@ export class AppError extends Error {
     this.retryable = retryable;
   }
 }
+
+export const datasetRefSchema = z.strictObject({ datasetId: id, versionId: id });
+const revision = z.number().int().positive();
+const count = z.number().int().nonnegative();
+const severity = z.enum(['error', 'warning']);
+const value = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const ruleBase = { id: name, column: name, severity };
+export const qualityRuleSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ ...ruleBase, kind: z.literal('not-null') }),
+  z.strictObject({ ...ruleBase, kind: z.literal('unique') }),
+  z.strictObject({ ...ruleBase, kind: z.literal('range'), min: z.number(), max: z.number() }),
+  z.strictObject({ ...ruleBase, kind: z.literal('accepted-values'), values: z.array(value).min(1).max(1024) }),
+]).refine(rule => rule.kind !== 'range' || rule.min <= rule.max, 'Range minimum must not exceed maximum');
+export const contractSchema = z.array(qualityRuleSchema).min(1).max(100).refine(
+  rules => new Set(rules.map(rule => rule.id)).size === rules.length, 'Rule identifiers must be unique',
+);
+export const qualityReportSchema = z.strictObject({
+  rowCount: count,
+  passed: z.boolean(),
+  results: z.array(z.strictObject({ ruleId: name, severity, checked: count, failed: count })),
+});
+const columnSchema = z.strictObject({ name: z.string().min(1), type: z.string().min(1) });
+export const profileSchema = z.strictObject({
+  rowCount: count,
+  columns: z.array(columnSchema.extend({ missing: count, distinct: count })),
+});
+
+const outputSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('existing'), datasetId: id }),
+  z.strictObject({ kind: z.literal('new'), name }),
+]);
+const sqlInput = queryInputSchema.pick({ sql: true, parameters: true });
+export const pipelineInputSchema = sqlInput.extend({
+  id: id.optional(), expectedRevision: revision.optional(), name,
+  input: datasetRefSchema, output: outputSchema, contract: contractSchema,
+});
+export const pipelineRevisionSchema = pipelineInputSchema.omit({ expectedRevision: true }).extend({
+  id, revision, sha256: z.hash('sha256'),
+});
+export const startRunSchema = z.strictObject({ pipelineId: id, revision, authorizedBy: name, idempotencyKey: name });
+export const runSchema = z.strictObject({
+  id, pipelineId: id, revision, input: datasetRefSchema, targetDatasetId: id,
+  targetVersionId: id.nullable(), authorizedBy: name, createdAt: z.iso.datetime(),
+  status: z.enum(['running', 'validating', 'awaiting_approval', 'succeeded', 'failed', 'cancelled', 'interrupted', 'conflicted']),
+  report: qualityReportSchema.optional(), output: datasetVersionSchema.optional(),
+  approvedBy: name.optional(), error: errorSchema.optional(),
+});
+export const saveQuerySchema = sqlInput.extend({
+  id: id.optional(), expectedRevision: revision.optional(), name, dataset: datasetRefSchema,
+});
+export const savedQuerySchema = saveQuerySchema.omit({ expectedRevision: true }).extend({ id, revision });
+
+export const assetRightsSchema = z.strictObject({
+  source: z.string().trim().min(1), license: z.string().trim().min(1), redistribution: z.literal('allowed'),
+});
+export const assetManifestSchema = z.strictObject({
+  schemaVersion: z.literal(1), id, createdAt: z.iso.datetime(), approvedBy: name,
+  data: datasetVersionSchema.omit({ sourcePath: true }).extend({ file: z.literal('data.parquet') }),
+  schema: z.array(columnSchema).min(1),
+  lineage: z.strictObject({ runId: id, pipelineId: id, revision, input: datasetRefSchema }),
+  contract: contractSchema, report: qualityReportSchema, query: savedQuerySchema, rights: assetRightsSchema,
+}).refine(manifest => manifest.query.dataset.datasetId === manifest.data.datasetId &&
+  manifest.query.dataset.versionId === manifest.data.id, 'Query must reference the delivered data version');
+export const importedAssetSchema = z.strictObject({ assetId: id, version: datasetVersionSchema, query: savedQuerySchema });
+
+export type DatasetRef = z.infer<typeof datasetRefSchema>;
+export type DatasetProfile = z.infer<typeof profileSchema>;
+export type QualityRule = z.infer<typeof qualityRuleSchema>;
+export type QualityReport = z.infer<typeof qualityReportSchema>;
+export type PipelineInput = z.input<typeof pipelineInputSchema>;
+export type PipelineRevision = z.infer<typeof pipelineRevisionSchema>;
+export type StartRunInput = z.infer<typeof startRunSchema>;
+export type Run = z.infer<typeof runSchema>;
+export type SaveQueryInput = z.input<typeof saveQuerySchema>;
+export type SavedQuery = z.infer<typeof savedQuerySchema>;
+export type AssetRights = z.infer<typeof assetRightsSchema>;
+export type AssetManifest = z.infer<typeof assetManifestSchema>;
+export type ImportedAsset = z.infer<typeof importedAssetSchema>;
+
+export interface AssetExportSource {
+  version: DatasetVersion;
+  filePath: string;
+  schema: AssetManifest['schema'];
+  lineage: AssetManifest['lineage'];
+  contract: QualityRule[];
+  report: QualityReport;
+  query: SavedQuery;
+}
