@@ -1,8 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { backup, DatabaseSync } from 'node:sqlite';
-import { AppError, datasetVersionSchema, workspaceSchema } from '@data-governor/protocol';
-import type { DatasetVersion, Workspace } from '@data-governor/protocol';
+import type { SQLOutputValue } from 'node:sqlite';
+import { AppError, assetManifestSchema, datasetVersionSchema, pipelineRevisionSchema, savedQuerySchema, workspaceSchema } from '@data-governor/protocol';
+import type { AssetManifest, DatasetRef, DatasetVersion, ImportedAsset, PipelineInput, PipelineRevision, SavedQuery, SaveQueryInput, Workspace } from '@data-governor/protocol';
 import { LocalStorage } from '@data-governor/storage';
+import { transaction } from './database.ts';
+import { RunStore } from './runs.ts';
 
 const sqliteBusy = 5;
 const sqliteLocked = 6;
@@ -37,18 +40,35 @@ const migrations = [
   CREATE TABLE import_intents (
     version_id TEXT PRIMARY KEY
   ) STRICT;`,
+  `CREATE TABLE resource_revisions (
+    resource_id TEXT NOT NULL REFERENCES resources(id),
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    snapshot TEXT NOT NULL,
+    derived_dataset_id TEXT UNIQUE,
+    PRIMARY KEY (resource_id, revision)
+  ) STRICT;
+  CREATE TABLE runs (
+    id TEXT PRIMARY KEY,
+    pipeline_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    snapshot TEXT NOT NULL,
+    candidate_id TEXT UNIQUE,
+    candidate_sha256 TEXT,
+    candidate_bytes INTEGER,
+    output_version_id TEXT UNIQUE REFERENCES dataset_versions(id),
+    FOREIGN KEY (pipeline_id, revision) REFERENCES resource_revisions(resource_id, revision)
+  ) STRICT;
+  CREATE TABLE asset_imports (
+    asset_id TEXT PRIMARY KEY,
+    manifest_sha256 TEXT NOT NULL,
+    manifest TEXT NOT NULL,
+    version_id TEXT NOT NULL UNIQUE REFERENCES dataset_versions(id),
+    query_id TEXT NOT NULL UNIQUE,
+    query_revision INTEGER NOT NULL,
+    FOREIGN KEY (query_id, query_revision) REFERENCES resource_revisions(resource_id, revision)
+  ) STRICT;`,
 ];
-
-function transaction(db: DatabaseSync, operation: () => void): void {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    operation();
-    db.exec('COMMIT');
-  } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
-    throw error;
-  }
-}
 
 async function migrate(db: DatabaseSync, path: string): Promise<void> {
   const version = db.prepare('PRAGMA user_version').get()?.user_version;
@@ -83,6 +103,7 @@ function acquireWriter(path: string): DatabaseSync {
 }
 
 export class WorkspaceSession {
+  readonly runs: RunStore;
   readonly #workspace: Workspace;
   readonly #storage: LocalStorage;
   readonly #db: DatabaseSync;
@@ -93,6 +114,7 @@ export class WorkspaceSession {
     this.#storage = storage;
     this.#db = db;
     this.#lock = lock;
+    this.runs = new RunStore(db, storage, this);
   }
 
   static async open(path: string, create: boolean): Promise<WorkspaceSession> {
@@ -124,6 +146,7 @@ export class WorkspaceSession {
       for (const row of db.prepare('SELECT version_id FROM import_intents').all()) {
         await session.#settleImport(datasetVersionSchema.shape.id.parse(row.version_id));
       }
+      await session.runs.recover();
       return session;
     } catch (error) {
       try {
@@ -155,7 +178,7 @@ export class WorkspaceSession {
         createdAt: new Date().toISOString(),
       });
       await this.#storage.publishParquet(id);
-      this.#commitImport(version);
+      transaction(this.#db, () => this.insertDatasetVersion(version));
       return version;
     } finally {
       // If cleanup fails, the durable intent lets the next catalog open retry it.
@@ -164,6 +187,113 @@ export class WorkspaceSession {
   }
 
   async resolveDatasetVersion(datasetId: string, versionId: string): Promise<{ version: DatasetVersion; filePath: string }> {
+    const version = this.#datasetVersion({ datasetId, versionId });
+    return { version, filePath: await this.#storage.resolveParquet(version.id, version.bytes) };
+  }
+
+  registerPipeline(input: PipelineInput): PipelineRevision {
+    const { id = randomUUID(), expectedRevision, ...definition } = input;
+    return transaction(this.#db, () => {
+      const revision = this.#nextRevision(id, 'pipeline', input.name, expectedRevision);
+      this.#datasetVersion(input.input);
+      if (input.output.kind === 'existing' && !this.currentVersion(input.output.datasetId)) {
+        throw new AppError('DATASET_NOT_FOUND', 'The target dataset could not be found in this workspace.', 404);
+      }
+      const sha256 = createHash('sha256').update(JSON.stringify(definition)).digest('hex');
+      const snapshot = pipelineRevisionSchema.parse({ ...definition, id, revision, sha256 });
+      const derivedDatasetId = input.output.kind === 'new' ? randomUUID() : null;
+      this.#insertRevision(snapshot, derivedDatasetId);
+      return snapshot;
+    });
+  }
+
+  getPipeline(id: string, revision: number): { pipeline: PipelineRevision; derivedDatasetId: string | null } {
+    const row = this.#readRevision(id, 'pipeline', revision);
+    const derivedDatasetId = row.derived_dataset_id === null ? null : datasetVersionSchema.shape.datasetId.parse(row.derived_dataset_id);
+    return { pipeline: pipelineRevisionSchema.parse(JSON.parse(String(row.snapshot))), derivedDatasetId };
+  }
+
+  saveQuery(input: SaveQueryInput): SavedQuery {
+    this.#datasetVersion(input.dataset);
+    return transaction(this.#db, () => this.#insertQuery(input));
+  }
+
+  getSavedQuery(id: string, revision?: number): SavedQuery {
+    const row = this.#readRevision(id, 'query', revision);
+    return savedQuerySchema.parse(JSON.parse(String(row.snapshot)));
+  }
+
+  async importAssetVersion(manifest: AssetManifest, manifestSha256: string, sourcePath: string): Promise<ImportedAsset> {
+    const identity = manifest.id.toLowerCase();
+    const provenance = JSON.stringify(manifest);
+    const existing = this.#replayAssetImport(identity, manifestSha256, provenance);
+    if (existing) return existing;
+
+    const id = randomUUID();
+    this.#db.prepare('INSERT INTO import_intents (version_id) VALUES (?)').run(id);
+    try {
+      const fingerprint = await this.#storage.stageParquet(sourcePath, id);
+      if (fingerprint.sha256 !== manifest.data.sha256.toLowerCase() || fingerprint.bytes !== manifest.data.bytes) {
+        throw new AppError('ASSET_DIGEST_MISMATCH', 'The staged data does not match the Asset manifest.', 422);
+      }
+      const version = datasetVersionSchema.parse({
+        workspaceId: this.#workspace.id, datasetId: randomUUID(), id, version: 1, name: manifest.data.name,
+        sourcePath, ...fingerprint, createdAt: new Date().toISOString(),
+      });
+      await this.#storage.publishParquet(id);
+      return transaction(this.#db, () => {
+        const imported = this.#replayAssetImport(identity, manifestSha256, provenance);
+        if (imported) return imported;
+
+        this.insertDatasetVersion(version);
+        const { name, sql, parameters } = manifest.query;
+        const query = this.#insertQuery({ name, sql, parameters, dataset: { datasetId: version.datasetId, versionId: id } });
+        this.#db.prepare(`INSERT INTO asset_imports (asset_id, manifest_sha256, manifest, version_id, query_id, query_revision)
+                          VALUES (?, ?, ?, ?, ?, ?)`).run(identity, manifestSha256, provenance, id, query.id, query.revision);
+        return { assetId: manifest.id, version, query };
+      });
+    } finally {
+      if (!this.#db.isTransaction) await this.#settleImport(id).catch(() => {});
+    }
+  }
+
+  getImportedAsset(id: string): { manifest: AssetManifest; local: ImportedAsset } {
+    const row = this.#assetImportRow(id);
+    if (!row) throw new AppError('ASSET_NOT_FOUND', 'The imported Asset could not be found in this workspace.', 404);
+    return this.#readAssetImport(row);
+  }
+
+  currentVersion(datasetId: string): DatasetVersion | undefined {
+    const row = this.#db.prepare(`
+      SELECT id FROM dataset_versions WHERE dataset_id = ? ORDER BY version DESC LIMIT 1
+    `).get(datasetId);
+    return row && this.#datasetVersion({ datasetId, versionId: String(row.id) });
+  }
+
+  // The caller inserts the version and any related records in one transaction.
+  insertDatasetVersion(version: DatasetVersion): void {
+    const sourceId = randomUUID();
+    this.#db.prepare(`INSERT INTO sources (id, workspace_id, path, format) VALUES (?, ?, ?, 'parquet')`)
+      .run(sourceId, version.workspaceId, version.sourcePath);
+    if (version.version === 1) {
+      this.#db.prepare(`INSERT INTO resources (id, workspace_id, kind, name) VALUES (?, ?, 'dataset', ?)`)
+        .run(version.datasetId, version.workspaceId, version.name);
+    }
+    this.#db.prepare(`
+      INSERT INTO dataset_versions (id, dataset_id, source_id, version, sha256, bytes, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(version.id, version.datasetId, sourceId, version.version, version.sha256, version.bytes, version.createdAt);
+  }
+
+  close(): void {
+    try {
+      this.#db.close();
+    } finally {
+      this.#lock.close();
+    }
+  }
+
+  #datasetVersion({ datasetId, versionId }: DatasetRef): DatasetVersion {
     const row = this.#db.prepare(`
       SELECT r.workspace_id AS workspaceId, r.id AS datasetId, v.id, v.version, r.name,
              s.path AS sourcePath, v.sha256, v.bytes, v.created_at AS createdAt
@@ -175,30 +305,73 @@ export class WorkspaceSession {
     if (!row) {
       throw new AppError('DATASET_VERSION_NOT_FOUND', 'The dataset version could not be found in this workspace.', 404);
     }
-    const version = datasetVersionSchema.parse(row);
-    return { version, filePath: await this.#storage.resolveParquet(version.id, version.bytes) };
+    return datasetVersionSchema.parse(row);
   }
 
-  close(): void {
-    try {
-      this.#db.close();
-    } finally {
-      this.#lock.close();
+  #assetImportRow(id: string) {
+    return this.#db.prepare(`
+      SELECT a.manifest_sha256, a.manifest, a.version_id, v.dataset_id, a.query_id, a.query_revision
+      FROM asset_imports AS a JOIN dataset_versions AS v ON v.id = a.version_id WHERE a.asset_id = ?
+    `).get(id);
+  }
+
+  #replayAssetImport(id: string, sha256: string, provenance: string): ImportedAsset | undefined {
+    const row = this.#assetImportRow(id);
+    if (!row) return;
+    if (row.manifest_sha256 !== sha256 || row.manifest !== provenance) {
+      throw new AppError('ASSET_CONFLICT', 'This Asset identity already has a different manifest in the workspace.', 409);
     }
+    return this.#readAssetImport(row).local;
   }
 
-  #commitImport(version: DatasetVersion): void {
-    const sourceId = randomUUID();
-    transaction(this.#db, () => {
-      this.#db.prepare(`INSERT INTO sources (id, workspace_id, path, format) VALUES (?, ?, ?, 'parquet')`)
-        .run(sourceId, version.workspaceId, version.sourcePath);
-      this.#db.prepare(`INSERT INTO resources (id, workspace_id, kind, name) VALUES (?, ?, 'dataset', ?)`)
-        .run(version.datasetId, version.workspaceId, version.name);
-      this.#db.prepare(`
-        INSERT INTO dataset_versions (id, dataset_id, source_id, version, sha256, bytes, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(version.id, version.datasetId, sourceId, version.version, version.sha256, version.bytes, version.createdAt);
-    });
+  #readAssetImport(row: Record<string, SQLOutputValue>): { manifest: AssetManifest; local: ImportedAsset } {
+    const manifest = assetManifestSchema.parse(JSON.parse(String(row.manifest)));
+    const version = this.#datasetVersion({ datasetId: String(row.dataset_id), versionId: String(row.version_id) });
+    const query = this.getSavedQuery(String(row.query_id), Number(row.query_revision));
+    return { manifest, local: { assetId: manifest.id, version, query } };
+  }
+
+  #readRevision(id: string, kind: 'pipeline' | 'query', revision?: number) {
+    const row = this.#db.prepare(`
+      SELECT d.snapshot, d.derived_dataset_id FROM resource_revisions AS d
+      JOIN resources AS r ON r.id = d.resource_id
+      WHERE d.resource_id = ? AND r.kind = ? AND r.workspace_id = ? AND (? IS NULL OR d.revision = ?)
+      ORDER BY d.revision DESC LIMIT 1
+    `).get(id, kind, this.#workspace.id, revision ?? null, revision ?? null);
+    if (!row) {
+      throw new AppError(kind === 'pipeline' ? 'PIPELINE_NOT_FOUND' : 'QUERY_NOT_FOUND', 'The resource revision could not be found in this workspace.', 404);
+    }
+    return row;
+  }
+
+  #nextRevision(id: string, kind: 'pipeline' | 'query', name: string, expectedRevision?: number): number {
+    const current = this.#db.prepare(`
+      SELECT r.kind, MAX(d.revision) AS revision FROM resources AS r
+      LEFT JOIN resource_revisions AS d ON d.resource_id = r.id WHERE r.id = ? GROUP BY r.id
+    `).get(id);
+    if (current?.kind === kind && current.revision === expectedRevision) {
+      this.#db.prepare('UPDATE resources SET name = ? WHERE id = ?').run(name, id);
+      return expectedRevision + 1;
+    }
+    if (current || expectedRevision !== undefined) {
+      throw new AppError('REVISION_CONFLICT', 'The expected resource revision does not match the current revision.', 409);
+    }
+    this.#db.prepare('INSERT INTO resources (id, workspace_id, kind, name) VALUES (?, ?, ?, ?)')
+      .run(id, this.#workspace.id, kind, name);
+    return 1;
+  }
+
+  #insertQuery(input: SaveQueryInput): SavedQuery {
+    const { id = randomUUID(), expectedRevision, ...definition } = input;
+    const revision = this.#nextRevision(id, 'query', input.name, expectedRevision);
+    const snapshot = savedQuerySchema.parse({ ...definition, id, revision });
+    this.#insertRevision(snapshot);
+    return snapshot;
+  }
+
+  #insertRevision(snapshot: PipelineRevision | SavedQuery, derivedDatasetId: string | null = null): void {
+    this.#db.prepare(`INSERT INTO resource_revisions (resource_id, revision, snapshot, derived_dataset_id) VALUES (?, ?, ?, ?)`)
+      .run(snapshot.id, snapshot.revision, JSON.stringify(snapshot), derivedDatasetId);
   }
 
   async #settleImport(id: string): Promise<void> {

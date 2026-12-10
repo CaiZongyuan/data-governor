@@ -144,6 +144,39 @@ test('restart settles interrupted imports without removing a committed or unrela
   }
 });
 
+test('the governance migration backs up a P1 catalog and preserves its exact Dataset Versions', async t => {
+  const { workspacePath, sourcePath, catalogPath } = await fixture(t);
+  const catalog = new Catalog();
+  const reopened = new Catalog();
+  try {
+    await catalog.createWorkspace(workspacePath);
+    const version = await catalog.importDataset({ workspacePath, sourcePath });
+    await catalog.close();
+
+    const legacy = new DatabaseSync(catalogPath);
+    try {
+      // Return the fixture to the original schema with its existing imports intact.
+      legacy.exec('DROP TABLE asset_imports; DROP TABLE runs; DROP TABLE resource_revisions; PRAGMA user_version = 1');
+    } finally {
+      legacy.close();
+    }
+
+    const resolved = await reopened.resolveDatasetVersion(workspacePath, version.datasetId, version.id);
+    assert.deepEqual(resolved.version, version);
+    assert.deepEqual(await readFile(resolved.filePath), envelope);
+    const backup = new DatabaseSync(`${catalogPath}.v1.bak`, { readOnly: true });
+    try {
+      assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 1);
+      assert.equal(backup.prepare('SELECT id FROM dataset_versions').get()?.id, version.id);
+    } finally {
+      backup.close();
+    }
+  } finally {
+    await catalog.close();
+    await reopened.close();
+  }
+});
+
 test('a competing process cannot open the workspace for writing until its owner exits', { timeout: 10_000 }, async t => {
   const { workspacePath } = await fixture(t);
   const owner = spawn(process.execPath, ['--input-type=module', '--eval', `

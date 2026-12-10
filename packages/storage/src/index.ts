@@ -161,7 +161,7 @@ export class LocalStorage {
           callback(null, chunk);
         },
       });
-      const staged = this.#stagedPath(id);
+      const staged = this.stagedParquetPath(id);
       await pipeline(
         source.createReadStream({ autoClose: false, start: 0, end: before.size - 1 }),
         fingerprint,
@@ -181,21 +181,49 @@ export class LocalStorage {
 
   async publishParquet(id: string): Promise<void> {
     // An atomic hard link publishes the flushed copy and refuses to replace an existing object.
-    await link(this.#stagedPath(id), this.#objectPath(id));
+    await link(this.stagedParquetPath(id), this.#objectPath(id));
+  }
+
+  async fingerprintStagedParquet(id: string, signal?: AbortSignal): Promise<{ sha256: string; bytes: number }> {
+    const path = this.stagedParquetPath(id);
+    if (!(await statIfPresent(path))?.isFile()) throw invalidParquet();
+    const file = await open(path, 'r+');
+    try {
+      const before = await file.stat();
+      if (!before.isFile() || before.size <= parquetEnvelopeBytes) throw invalidParquet();
+      await verifyParquetEnvelope(path, before.size);
+
+      const sha256 = createHash('sha256');
+      let bytes = 0;
+      for await (const chunk of file.createReadStream({ autoClose: false, signal })) {
+        sha256.update(chunk);
+        bytes += chunk.length;
+      }
+      const after = await file.stat();
+      if (bytes !== before.size || after.size !== before.size ||
+          after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) {
+        throw new AppError('SOURCE_CHANGED', 'The candidate changed while its fingerprint was being checked.', 409, true);
+      }
+      await file.sync();
+      return { sha256: sha256.digest('hex'), bytes };
+    } finally {
+      await file.close();
+    }
+  }
+
+  async discardPublication(id: string): Promise<void> {
+    const staged = await statIfPresent(this.stagedParquetPath(id));
+    const objectPath = this.#objectPath(id);
+    const object = await statIfPresent(objectPath);
+    // The staging link identifies the object owned by this operation after a process crash.
+    if (staged?.isFile() && object?.isFile() && staged.dev === object.dev && staged.ino === object.ino) {
+      await unlinkIfPresent(objectPath);
+    }
   }
 
   async settleImport(id: string, committed: boolean): Promise<void> {
-    const stagedPath = this.#stagedPath(id);
-    if (!committed) {
-      const staged = await statIfPresent(stagedPath);
-      const objectPath = this.#objectPath(id);
-      const object = await statIfPresent(objectPath);
-      // The staging link identifies the object owned by this import after a process crash.
-      if (staged?.isFile() && object?.isFile() && staged.dev === object.dev && staged.ino === object.ino) {
-        await unlinkIfPresent(objectPath);
-      }
-    }
-    await unlinkIfPresent(stagedPath);
+    if (!committed) await this.discardPublication(id);
+    await unlinkIfPresent(this.stagedParquetPath(id));
   }
 
   async resolveParquet(id: string, bytes: number): Promise<string> {
@@ -207,7 +235,7 @@ export class LocalStorage {
     return path;
   }
 
-  #stagedPath(id: string): string {
+  stagedParquetPath(id: string): string {
     return join(this.#imports, parquetFilename(id));
   }
 
