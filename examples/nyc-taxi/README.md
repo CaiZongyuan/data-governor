@@ -11,7 +11,7 @@ TLC says authorized technology providers supplied the trip records and makes “
 Run from the workspace root with Node 24. The Parquet goes in the ignored `data` directory.
 
 ```powershell
-pnpm install --lockfile=false
+pnpm install --frozen-lockfile
 $sample = Get-Content examples/nyc-taxi/source-lock.json -Raw | ConvertFrom-Json
 New-Item -ItemType Directory -Force examples/nyc-taxi/data | Out-Null
 $path = Join-Path examples/nyc-taxi/data $sample.fileName
@@ -21,6 +21,8 @@ node packages/compute/scripts/verify-nyc-taxi.ts
 ```
 
 The script checks the file size, SHA-256, and DuckDB row count against the source lock. It compares the compute package’s typed result, including `hasMore`, with a direct parameterized DuckDB query at the same offset. It writes the sample identity to a SQLite file, closes the catalog, and confirms a fresh Node process reads back the same record.
+
+The P1 CLI acceptance run imported the same file into a managed workspace, matched the recorded SHA-256, and queried its fixed version before and after a Daemon restart. Both queries returned 2,964,624 trips, and the Daemon reported a new instance ID. [CLI reproduction steps](../../README.md#windows-上运行)
 
 | Verified component | Version or result |
 | --- | --- |

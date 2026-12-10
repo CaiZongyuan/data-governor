@@ -13,7 +13,7 @@ function isLocalParquetPath(path: string): boolean {
   const root = parse(path).root;
   return (process.platform !== 'win32' || /^[A-Z]:[\\/]$/i.test(root)) &&
     extname(path).toLowerCase() === '.parquet' &&
-    !/[:\0*?\[\]]/.test(path.slice(root.length));
+    !/[:\0*?[\]]/.test(path.slice(root.length));
 }
 
 async function resolveParquetPath(filePath: string): Promise<string> {

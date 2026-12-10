@@ -1,0 +1,11 @@
+{
+  "name": "@data-governor/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "open-data": "./src/cli.ts" },
+  "dependencies": {
+    "@data-governor/client": "workspace:*",
+    "@data-governor/protocol": "workspace:*"
+  }
+}
