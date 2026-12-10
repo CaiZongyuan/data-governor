@@ -191,7 +191,7 @@ export async function exportAsset(catalog: Pick<AssetCatalog, 'getAssetExportSou
   }
 }
 
-export async function readAsset(directory: string): Promise<VerifiedAsset> {
+async function inspectAsset(directory: string): Promise<VerifiedAsset & { manifestBytes: Buffer }> {
   const root = packagePath(directory);
   const before = await statIfPresent(root);
   if (!before?.isDirectory()) throw invalidPackage('The asset package must be a directory.');
@@ -208,11 +208,34 @@ export async function readAsset(directory: string): Promise<VerifiedAsset> {
     const filePath = join(root, dataFilename);
     await verifyData(filePath, manifest.data);
     const manifestSha256 = createHash('sha256').update(manifestBytes).digest('hex');
-    return { manifest, manifestSha256, filePath };
+    return { manifest, manifestSha256, filePath, manifestBytes };
   });
   const after = await statIfPresent(root);
   if (!after?.isDirectory() || !sameEntry(before, after)) throw invalidPackage('The asset directory changed while it was being read.');
   return verified;
+}
+
+export async function readAsset(directory: string): Promise<VerifiedAsset> {
+  const { manifest, manifestSha256, filePath } = await inspectAsset(directory);
+  return { manifest, manifestSha256, filePath };
+}
+
+export async function copyAsset(source: string, target: string, expected: AssetManifest): Promise<AssetManifest> {
+  const destination = packagePath(target);
+  if (await statIfPresent(destination)) throw destinationExists();
+  const verified = await inspectAsset(source);
+  if (JSON.stringify(verified.manifest) !== JSON.stringify(expected)) {
+    throw new AppError('ASSET_RELEASE_MISMATCH', 'The approved Asset differs from the package on disk.', 409);
+  }
+  const staged = await mkdtemp(join(dirname(destination), '.asset-'));
+  try {
+    await verifyData(verified.filePath, verified.manifest.data, join(staged, dataFilename));
+    await writeFile(join(staged, manifestFilename), verified.manifestBytes, { flag: 'wx', flush: true });
+    await publishPackage(staged, destination);
+    return verified.manifest;
+  } finally {
+    await rm(staged, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  }
 }
 
 export async function importAsset(catalog: Pick<AssetCatalog, 'importAssetVersion'>, input: {

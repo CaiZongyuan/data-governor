@@ -526,14 +526,23 @@ Open Artifacts 为 Codex 提供 stdio MCP 桥，将工具请求转给本地 Daem
 
 所有 benchmark 记录硬件、OS、Node/DuckDB 版本、数据 SHA、参数、查询、缓存状态、重复次数（建议至少 5 次）与原始结果，不能将模拟或单次测量作为性能结论。Windows 是重要目标平台；S3 网络结果与本地结果分开报告。
 
+P3 启动基线使用 Windows 11 x64 build 26300、i7-12700H、31.7 GiB RAM、Node 24.18.0 和 DuckDB 1.4.5。使用已构建的 Studio、同一个已运行的 Chromium 和锁定的 NYC TLC Parquet，在已有 Workspace 中打开固定 v1 的数据目录页。计时从执行 `studio open` 开始，分别记录取得链接和浏览器显示数据集标题的时刻。每组重复五次，保留浏览器和 OS 缓存，启动过程无需执行 Profile 或 SQL。 [样本指纹](../examples/nyc-taxi/source-lock.json)
+
+| Daemon 状态 | 取得链接（ms） | 数据目录可见（ms） | 目录可见中位数（ms） |
+| --- | --- | --- | --- |
+| 每次停止后新启动 | 797, 802, 910, 797, 788 | 1252, 1331, 1339, 1318, 1221 | 1318 |
+| 已运行 | 233, 239, 249, 265, 253 | 312, 330, 364, 360, 351 | 351 |
+
 ### 14.3 Windows 试用版验收
 
-- [ ] 分析师从本地 Web Studio 导入 Parquet、查看 Profile、登记 Pipeline、授权执行、查看报告并批准提交，然后保存查询并批准导出 Asset。
-- [ ] 接收者在独立 Workspace 核验数据和来源，重新运行保存的 Query 和适用质量规则，结果符合独立基线。重复导入同一包复用本地引用，包身份相同但内容变更时报告冲突。
-- [ ] Codex 和 Pi 用同一套 CLI 和 Skill 检查数据、登记草稿、查看 Run 状态及交接已批准的 Asset。Studio 打开对应修订，过期 `expectedRevision` 返回冲突。Daemon 拒绝 Agent 凭据执行、批准提交或批准导出的请求。
-- [ ] 清洗逐笔行程仍按逐笔记录提交新版本，物化每日汇总时分配派生 Dataset 并追溯输入版本。两个 Run 写入同一 Dataset 时，落后于当前目标版本的候选返回 `409` 并保留候选和报告。
-- [ ] 文件编辑不影响在途 Run。错误级规则失败时保留报告与既有版本，取消和崩溃后提交状态与实际文件一致。
-- [ ] 重启后固定版本仍可查回，试用手册能引导用户完成启动、恢复和权限配置。
+- [x] 分析师从本地 Web Studio 导入 Parquet、查看 Profile、登记 Pipeline、授权执行、查看报告并批准提交，然后保存查询并批准导出 Asset。
+- [x] 接收者在独立 Workspace 核验数据和来源，重新运行保存的 Query 和适用质量规则，结果符合独立基线。重复导入同一包复用本地引用，包身份相同但内容变更时报告冲突。
+- [x] Codex 和 Pi 用同一套 CLI 和 Skill 检查数据、登记草稿、查看 Run 状态及交接已批准的 Asset。Studio 打开对应修订，过期 `expectedRevision` 返回冲突。Daemon 拒绝 Agent 凭据执行、批准提交或批准导出的请求。
+- [x] 清洗逐笔行程仍按逐笔记录提交新版本，物化每日汇总时分配派生 Dataset 并追溯输入版本。两个 Run 写入同一 Dataset 时，落后于当前目标版本的候选返回 `409` 并保留候选和报告。
+- [x] 文件编辑不影响在途 Run。错误级规则失败时保留报告与既有版本，取消和崩溃后提交状态与实际文件一致。
+- [x] 重启后固定版本仍可查回，试用手册能引导用户完成启动、恢复和权限配置。
+
+P3 在 Windows 浏览器中导入 NYC TLC 样本并确认 Profile，另用三行合成数据走完人工审批和跨 Workspace 交接。Pi 登记的 r1 草稿在 Studio 审核并提交为 v2，Codex 和 Pi 分别下载了同一 Asset。接收方复核结果为 `a`、`c` 两行，重启后固定在 v2 的查询仍返回相同结果。 [试用手册](../README.md#打开-studio) · [Studio 集成测试](../tests/studio.test.ts) · [NYC TLC 治理验收](../examples/nyc-taxi/verify-governance.ts)
 
 ## 15. 下一步扩展与明确决策
 

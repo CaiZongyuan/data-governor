@@ -1,6 +1,62 @@
 # Data Governor
 
-本地运行的数据底座。CLI 提供 Parquet 导入、固定版本 SQL 查询和 Daemon 重启后的复查能力。Core 提供 SQL 治理、质量验证、批准提交和 Asset 交付。 [产品与实施计划](docs/data-governor.md)
+本地运行的数据底座。Studio 提供数据目录、SQL 编辑、治理审批与 Asset 复核。CLI 可按固定版本查询、登记草稿、读取 Run 和获取已批准资产。 [产品与实施计划](docs/data-governor.md)
+
+## 打开 Studio
+
+在 Windows 的仓库根目录运行以下命令。打开终端给出的一次性链接，浏览器会建立当前 Daemon 的本地操作者会话。
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm studio
+```
+
+1. 创建或打开本地 Workspace，选定 Parquet 路径并导入，在数据目录查看固定版本、列、Profile 和分页结果。
+2. 在治理流程选定输入与输出，编辑 SQL 和 Contract，登记修订并授权运行。质量检查完成后，从运行记录查看候选和报告，再批准提交。
+3. 在 SQL 编辑器对指定版本运行并保存 Query。在资产页填写来源、许可和交付目录并批准导出。切换到第二个 Workspace 导入目录，再重跑 Query 与适用规则。
+
+在 Daemon 重启后，用 `node packages/cli/src/cli.ts studio open` 获取新链接。`DG_HOME` 可指定单独的本地 Daemon 目录。
+
+### 用三行合成数据完成试用
+
+在仓库根目录生成试用 Parquet。命令会输出可粘贴到 Studio 的绝对路径。
+
+```powershell
+@'
+import { DuckDBInstance, quotedString } from '@duckdb/node-api';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const directory = await mkdtemp(join(tmpdir(), 'data-governor-trial-'));
+const file = join(directory, 'synthetic.parquet');
+const instance = await DuckDBInstance.create(':memory:');
+const db = await instance.connect();
+await db.run(`COPY (SELECT * FROM (VALUES (1, 'a'), (2, NULL), (3, 'c')) AS sample(id, label))
+  TO ${quotedString(file.replaceAll('\\', '/'))} (FORMAT PARQUET)`);
+db.closeSync();
+instance.closeSync();
+console.log(file);
+'@ | node --input-type=module -
+```
+
+1. 在输出文件所在目录下分别创建 `producer` 和 `receiver` Workspace。打开 `producer`，导入 `synthetic.parquet`。Profile 应显示三行，`label` 有一个缺失值。
+2. 登记治理流程，输入选 v1，输出选同一个数据集。SQL 填 `SELECT * FROM data WHERE label IS NOT NULL`，Contract 填 `[{"id":"label-present","kind":"not-null","column":"label","severity":"error"}]`。授权执行，确认报告包含两行且没有规则失败，再批准提交 v2。
+3. 在 v2 上保存 `SELECT label FROM data ORDER BY id`。打开该 Query 的导出审批，使用同一父目录下尚未创建的 `delivery` 目录，来源填 `Synthetic fixture`，许可填 `CC0-1.0` 并确认再分发。
+4. 切到 `receiver`，导入 `delivery` 并重跑查询和规则。结果应为 `a`、`c` 两行。再次导入时使用同一份本地版本。重启 Daemon 后，重新打开 `producer` 中的已保存查询，应仍绑定 v2 并返回相同结果。
+
+## 接入 Codex 或 Pi
+
+为 Agent 提供 `DG_AGENT_TOKEN` 和对应 Workspace 路径，向 Harness 加载项目的 `open-data` Skill。下面的 PowerShell 命令为当前会话设置凭据，示例里使用一个已创建的 Workspace。
+
+```powershell
+$cliPath = 'packages/cli/src/cli.ts'
+$workspacePath = 'D:\data\workspace'
+$grant = node $cliPath agent token --workspace $workspacePath --json | ConvertFrom-Json
+$env:DG_AGENT_TOKEN = $grant.token
+node $cliPath catalog list --workspace $workspacePath --json
+```
+
+Token 按 Workspace 校验，Daemon 重启后需重新签发。授权执行、批准提交、批准导出和导入 Asset 由 Studio 操作者会话完成。Agent 可以读取目录、查询、登记 Pipeline 草稿、查看 Run 和获取已批准的 Asset。 [共用 Skill](skills/open-data/SKILL.md)
 
 ## Windows 上运行
 
@@ -39,9 +95,9 @@ pnpm test
 pnpm verify:governance
 ```
 
-此命令使用锁定的 NYC TLC 样本验证本地治理、提交与重开后查询。资产交付用具有明确再分发声明的合成夹具独立验收，覆盖重复导入、冲突和移除交付包后复核。Studio 审批界面和 Agent 接入 API 对应 P3。 [真实样本验收脚本](examples/nyc-taxi/verify-governance.ts) · [跨 Workspace 验收](tests/governance.test.ts)
+此命令使用锁定的 NYC TLC 样本验证本地治理、提交与重开后查询。资产交付用具有明确再分发声明的合成夹具独立验收，覆盖重复导入、冲突和移除交付包后复核。 [真实样本验收脚本](examples/nyc-taxi/verify-governance.ts) · [跨 Workspace 验收](tests/governance.test.ts)
 
-导出以 `manifest.json` 为提交标记。进程在写入清单前被强制结束时，接收端会拒绝该目录，操作者可以用新的目标路径重新导出。
+导出以 `manifest.json` 为提交标记。进程在写入清单前被强制结束时，接收端会拒绝该目录，操作者可以用新的目标路径重新导出。若进程在写入清单后、登记资产前退出，接收方仍可直接从完整目录导入。需要通过 Agent 下载时，可从原 Query 修订重新批准导出到新目录。
 
 ## P0 基础依赖与参考版本
 

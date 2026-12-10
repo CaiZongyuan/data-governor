@@ -5,6 +5,7 @@
   "type": "module",
   "bin": { "open-data": "./src/cli.ts" },
   "dependencies": {
+    "@data-governor/asset": "workspace:*",
     "@data-governor/client": "workspace:*",
     "@data-governor/protocol": "workspace:*"
   }

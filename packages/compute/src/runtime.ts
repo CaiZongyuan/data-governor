@@ -33,7 +33,7 @@ export async function resolveParquetPath(filePath: string): Promise<string> {
   throw new AppError('INVALID_PARQUET_PATH', 'Expected a local Parquet file.');
 }
 
-export function createInstance(): Promise<DuckDBInstance> {
+export function createInstance(threads = '2'): Promise<DuckDBInstance> {
   return DuckDBInstance.create(':memory:', {
     allow_community_extensions: 'false',
     allow_persistent_secrets: 'false',
@@ -41,7 +41,7 @@ export function createInstance(): Promise<DuckDBInstance> {
     autoinstall_known_extensions: 'false',
     autoload_known_extensions: 'false',
     memory_limit: '256MiB',
-    threads: '2',
+    threads,
     max_temp_directory_size: '0B',
   });
 }
@@ -85,7 +85,8 @@ export async function withDataset<T>(
   const { signal } = input;
   signal?.throwIfAborted();
   const path = quotedString(await resolveParquetPath(input.filePath));
-  const instance = await createInstance();
+  // Parallel Parquet writes for wide tables can exhaust the fixed DuckDB buffer budget.
+  const instance = await createInstance(input.outputPath ? '1' : '2');
   try {
     const connection = await instance.connect();
     const interrupt = () => connection.interrupt();

@@ -1,16 +1,28 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
+import { copyAsset } from '@data-governor/asset';
 import {
   createWorkspace,
   executeQuery,
+  getApprovedAsset,
+  getDatasetProfile,
+  getPipeline,
+  getRun,
+  getSavedQuery,
+  getWorkspaceContents,
   importDataset,
+  issueAgentToken,
+  launchStudio,
+  registerPipeline,
+  runSavedQuery,
   startDaemon,
   statusDaemon,
   stopDaemon,
+  studioAddress,
 } from '@data-governor/client';
-import { AppError, queryInputSchema } from '@data-governor/protocol';
+import { AppError, datasetRefSchema, pipelineInputSchema, queryInputSchema } from '@data-governor/protocol';
 
 const help = `Data Governor
 
@@ -18,10 +30,20 @@ const help = `Data Governor
   open-data dataset import <path> [--workspace <path>] [--format parquet] [--name <name>] [--json]
   open-data query run --dataset <datasetId>@<versionId> --file <sql> [--workspace <path>]
                       [--parameters <json-array>] [--limit <n>] [--offset <n>] [--json]
+  open-data query saved <queryId> [--revision <n>] [--limit <n>] [--offset <n>] [--workspace <path>]
+  open-data catalog list [--workspace <path>]
+  open-data dataset profile <datasetId>@<versionId> [--workspace <path>]
+  open-data resource register <pipeline.json|directory> [--workspace <path>]
+  open-data run status <runId> [--workspace <path>]
+  open-data asset download <assetId> --out <new-directory> [--workspace <path>]
+  open-data show <dataset|pipeline|query|run|asset>:<id> [--revision <n>] [--version <id>] [--workspace <path>]
+  open-data agent token [--workspace <path>]
+  open-data studio open [--workspace <path>]
   open-data daemon start|status|stop [--json]
 
-The default --workspace is the current directory. DG_HOME selects the daemon's
-private state directory when running an isolated local instance.`;
+The default --workspace is the current directory. Use --json for machine-readable
+output. DG_HOME selects the daemon state directory. DG_AGENT_TOKEN supplies a
+workspace-scoped Agent credential.`;
 
 function usage(message: string): never {
   throw new AppError('INVALID_ARGUMENT', message);
@@ -50,6 +72,91 @@ function readParameters(value: string | undefined): unknown {
   }
 }
 
+function datasetRef(text: string | undefined) {
+  const [datasetId, versionId, ...extra] = required(text, 'Dataset version').split('@');
+  const parsed = datasetRefSchema.safeParse({ datasetId, versionId });
+  if (extra.length || !parsed.success) usage('Expected <datasetId>@<versionId>');
+  return parsed.data;
+}
+
+function integerOption(input: string | undefined, option: string, min = 1): number | undefined {
+  if (input === undefined) return undefined;
+  const number = Number(input);
+  if (!/^\d+$/.test(input) || !Number.isSafeInteger(number) || number < min) usage(`--${option} must be an integer of at least ${min}`);
+  return number;
+}
+
+async function readPipeline(path: string) {
+  const target = await realpath(resolve(path));
+  const manifestPath = (await stat(target)).isDirectory() ? join(target, 'pipeline.json') : target;
+  const root = dirname(manifestPath);
+  const manifest = await realpath(manifestPath);
+  if (dirname(manifest) !== root) usage('pipeline.json must belong to the selected resource directory');
+  let input: unknown;
+  try {
+    input = JSON.parse(await readFile(manifest, 'utf8'));
+  } catch {
+    usage('The Pipeline manifest must contain valid JSON');
+  }
+  if (input && typeof input === 'object' && 'sqlFile' in input) {
+    const { sqlFile, ...fields } = input;
+    if (typeof sqlFile !== 'string' || !sqlFile.trim() || isAbsolute(sqlFile) || 'sql' in fields) usage('Provide one relative sqlFile or inline sql');
+    const sqlPath = await realpath(resolve(root, sqlFile));
+    const child = relative(root, sqlPath);
+    if (!child || child === '..' || child.startsWith(`..${sep}`) || isAbsolute(child)) usage('sqlFile must belong to the resource directory');
+    input = { ...fields, sql: await readSql(sqlPath) };
+  }
+  const parsed = pipelineInputSchema.safeParse(input);
+  if (!parsed.success) usage(parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; '));
+  return parsed.data;
+}
+
+async function showResource(workspacePath: string, reference: string, versionId?: string, revision?: number) {
+  const [kind, id, ...rest] = reference.split(':');
+  if (!kind || !id || rest.length || !['dataset', 'query', 'pipeline', 'run', 'asset'].includes(kind)) usage('Expected <resource-kind>:<id>');
+  if ((versionId !== undefined && kind !== 'dataset') || (revision !== undefined && kind !== 'pipeline' && kind !== 'query')) {
+    usage('Use --version for datasets and --revision for Pipelines and Queries');
+  }
+  const contents = await getWorkspaceContents(workspacePath);
+  let data: unknown;
+  let view = `${kind}s`;
+  switch (kind) {
+    case 'dataset': {
+      const versions = contents.datasets.filter(item => item.datasetId === id);
+      const version = versionId ? versions.find(item => item.id === versionId) : versions.reduce<typeof versions[number] | undefined>(
+        (current, item) => !current || item.version > current.version ? item : current, undefined,
+      );
+      data = version;
+      versionId = version?.id;
+      break;
+    }
+    case 'query': {
+      const query = await getSavedQuery(workspacePath, id, revision);
+      data = query;
+      revision = query.revision;
+      view = 'queries';
+      break;
+    }
+    case 'pipeline': {
+      const pipeline = await getPipeline(workspacePath, id, revision);
+      data = pipeline;
+      revision = pipeline.revision;
+      break;
+    }
+    case 'run':
+      data = await getRun(workspacePath, id);
+      break;
+    case 'asset':
+      data = contents.exports.find(item => item.manifest.id === id)?.manifest ?? contents.imports.find(item => item.assetId === id);
+      break;
+  }
+  if (!data) throw new AppError('NOT_FOUND', 'The requested resource is absent from this workspace.', 404);
+  const uri = new URL(`open-data://workspace/${contents.workspace.id}/${kind}/${id}`);
+  if (versionId) uri.searchParams.set('version', versionId);
+  if (revision !== undefined) uri.searchParams.set('revision', String(revision));
+  return { uri: uri.href, url: await studioAddress(workspacePath, view, id, versionId, revision), resource: data };
+}
+
 function writeResult(value: unknown, json: boolean): void {
   console.log(JSON.stringify(value, null, json ? undefined : 2));
 }
@@ -64,7 +171,8 @@ async function main(args: string[]): Promise<void> {
         json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
         workspace: { type: 'string' }, format: { type: 'string' }, name: { type: 'string' },
         dataset: { type: 'string' }, file: { type: 'string' }, parameters: { type: 'string' },
-        limit: { type: 'string' }, offset: { type: 'string' },
+        limit: { type: 'string' }, offset: { type: 'string' }, out: { type: 'string' },
+        revision: { type: 'string' }, version: { type: 'string' },
       },
     });
     if (values.help || !positionals.length) {
@@ -75,18 +183,23 @@ async function main(args: string[]): Promise<void> {
     const [group, command, path, ...extra] = positionals;
     if (extra.length) usage('Too many positional arguments');
     const workspacePath = resolve(values.workspace ?? process.cwd());
-    const name = `${group} ${command}`;
+    const name = group === 'show' ? 'show' : `${group} ${command}`;
     const allowed: Record<string, string[]> = {
       'workspace create': [],
       'dataset import': ['workspace', 'format', 'name'],
       'query run': ['workspace', 'dataset', 'file', 'parameters', 'limit', 'offset'],
+      'query saved': ['workspace', 'revision', 'limit', 'offset'],
+      'catalog list': ['workspace'], 'dataset profile': ['workspace'], 'resource register': ['workspace'],
+      'run status': ['workspace'], 'asset download': ['workspace', 'out'],
+      'studio open': ['workspace'], 'agent token': ['workspace'], show: ['workspace', 'revision', 'version'],
       'daemon start': [], 'daemon status': [], 'daemon stop': [],
     };
     if (!Object.hasOwn(allowed, name)) usage('Unknown command. Use --help to see available commands.');
     for (const key of Object.keys(values)) {
       if (key !== 'json' && !allowed[name].includes(key)) usage(`--${key} is not supported by ${name}`);
     }
-    if (path !== undefined && name !== 'workspace create' && name !== 'dataset import') {
+    const takesPath = ['workspace create', 'dataset import', 'dataset profile', 'resource register', 'run status', 'query saved', 'asset download'];
+    if (path !== undefined && !takesPath.includes(name)) {
       usage(`Unexpected positional argument for ${name}`);
     }
 
@@ -101,10 +214,8 @@ async function main(args: string[]): Promise<void> {
         }), json);
         break;
       case 'query run': {
-        const [datasetId, versionId, ...extraParts] = required(values.dataset, '--dataset').split('@');
-        if (!datasetId || !versionId || extraParts.length) usage('--dataset must be <datasetId>@<versionId>');
         const input = queryInputSchema.safeParse({
-          workspacePath, datasetId, versionId,
+          workspacePath, ...datasetRef(values.dataset),
           sql: await readSql(required(values.file, '--file')),
           parameters: readParameters(values.parameters),
           limit: values.limit === undefined ? undefined : Number(values.limit),
@@ -114,6 +225,39 @@ async function main(args: string[]): Promise<void> {
         writeResult(await executeQuery(input.data), json);
         break;
       }
+      case 'query saved':
+        writeResult(await runSavedQuery(workspacePath, required(path, 'Query ID'), {
+          revision: integerOption(values.revision, 'revision'), limit: integerOption(values.limit, 'limit'), offset: integerOption(values.offset, 'offset', 0),
+        }), json);
+        break;
+      case 'catalog list':
+        writeResult(await getWorkspaceContents(workspacePath), json);
+        break;
+      case 'dataset profile':
+        writeResult(await getDatasetProfile(workspacePath, datasetRef(path)), json);
+        break;
+      case 'resource register':
+        writeResult(await registerPipeline(workspacePath, await readPipeline(required(path, 'Pipeline resource path'))), json);
+        break;
+      case 'run status':
+        writeResult(await getRun(workspacePath, required(path, 'Run ID')), json);
+        break;
+      case 'asset download': {
+        const directory = resolve(required(values.out, '--out'));
+        const release = await getApprovedAsset(workspacePath, required(path, 'Asset ID'));
+        const manifest = await copyAsset(release.directory, directory, release.manifest);
+        writeResult({ manifest, directory }, json);
+        break;
+      }
+      case 'agent token':
+        writeResult(await issueAgentToken(workspacePath), json);
+        break;
+      case 'studio open':
+        writeResult(await launchStudio(values.workspace), json);
+        break;
+      case 'show':
+        writeResult(await showResource(workspacePath, required(command, 'Resource reference'), values.version, integerOption(values.revision, 'revision')), json);
+        break;
       case 'daemon start':
         writeResult({ running: true, ...await startDaemon() }, json);
         break;

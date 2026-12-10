@@ -11,13 +11,19 @@ import {
   errorSchema,
   healthSchema,
   importInputSchema,
+  datasetRefSchema,
+  pipelineRevisionSchema,
+  profileSchema,
   queryInputSchema,
   queryResultSchema,
   routes,
+  runSchema,
+  savedQuerySchema,
   workspaceInputSchema,
   workspaceSchema,
 } from '@data-governor/protocol';
-import type { DatasetVersion, Health, ImportInput, QueryInput, QueryResult, Workspace } from '@data-governor/protocol';
+import type { DatasetRef, DatasetVersion, Health, ImportInput, PipelineInput, QueryInput, QueryResult, Workspace } from '@data-governor/protocol';
+import { assetReleaseSchema, studioRoutes, workspaceContentsSchema } from '@data-governor/protocol/studio';
 
 interface Schema<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false };
@@ -156,15 +162,40 @@ function connect(): Promise<Connection> {
   return start;
 }
 
+function agentToken(): string | undefined {
+  const credential = process.env.DG_AGENT_TOKEN;
+  if (credential !== undefined && !credential.trim()) throw new AppError('UNAUTHORIZED', 'DG_AGENT_TOKEN is empty.', 401);
+  return credential;
+}
+
+async function getEndpoint(): Promise<Discovery> {
+  const restricted = agentToken();
+  if (restricted === undefined) return (await connect()).discovery;
+  const discovery = await readDiscovery(runtimeDirectory());
+  if (!discovery) throw new AppError('DAEMON_UNAVAILABLE', 'Start the daemon as a local operator before connecting an Agent.', 503);
+  return { ...discovery, token: restricted };
+}
+
+function operatorOnly(): void {
+  if (agentToken() !== undefined) throw new AppError('FORBIDDEN', 'This command requires the local operator.', 403);
+}
+
 export async function startDaemon(): Promise<Health> {
+  operatorOnly();
   return (await connect()).health;
 }
 
 export async function statusDaemon(): Promise<Health | null> {
+  if (agentToken() !== undefined) {
+    const discovery = await getEndpoint();
+    const response = await request(discovery, 'GET', routes.health, probeTimeout);
+    return parseReply(healthSchema, response.body);
+  }
   return (await probe(runtimeDirectory()))?.health ?? null;
 }
 
 export async function stopDaemon(): Promise<boolean> {
+  operatorOnly();
   const directory = runtimeDirectory();
   const connection = await probe(directory);
   if (!connection) return false;
@@ -183,9 +214,12 @@ export async function stopDaemon(): Promise<boolean> {
 }
 
 async function post<T>(path: string, input: unknown, schema: Schema<T>): Promise<T> {
-  const { discovery } = await connect();
-  const { body } = await request(discovery, 'POST', path, operationTimeout, input);
-  const parsed = schema.safeParse(body);
+  const { body } = await request(await getEndpoint(), 'POST', path, operationTimeout, input);
+  return parseReply(schema, body);
+}
+
+function parseReply<T>(schema: Schema<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
   if (!parsed.success) throw invalidResponse();
   return parsed.data;
 }
@@ -207,4 +241,69 @@ export async function importDataset(input: ImportInput): Promise<DatasetVersion>
 export async function executeQuery(input: QueryInput): Promise<QueryResult> {
   const parsed = parseInput(queryInputSchema, input);
   return post(routes.executeQuery, { ...parsed, workspacePath: resolve(parsed.workspacePath) }, queryResultSchema);
+}
+
+export function getWorkspaceContents(workspacePath: string) {
+  return post(studioRoutes.contents, { workspacePath: resolve(workspacePath) }, workspaceContentsSchema);
+}
+
+export function getDatasetProfile(workspacePath: string, dataset: DatasetRef) {
+  return post(studioRoutes.profile, { workspacePath: resolve(workspacePath), ...parseInput(datasetRefSchema, dataset) }, profileSchema);
+}
+
+export function registerPipeline(workspacePath: string, input: PipelineInput) {
+  return post(studioRoutes.registerPipeline, { workspacePath: resolve(workspacePath), ...input }, pipelineRevisionSchema);
+}
+
+export function getPipeline(workspacePath: string, pipelineId: string, revision?: number) {
+  return post(studioRoutes.getPipeline, { workspacePath: resolve(workspacePath), pipelineId, revision }, pipelineRevisionSchema);
+}
+
+export function getRun(workspacePath: string, runId: string) {
+  return post(studioRoutes.getRun, { workspacePath: resolve(workspacePath), runId }, runSchema);
+}
+
+export function getSavedQuery(workspacePath: string, queryId: string, revision?: number) {
+  return post(studioRoutes.getQuery, { workspacePath: resolve(workspacePath), queryId, revision }, savedQuerySchema);
+}
+
+export function runSavedQuery(workspacePath: string, queryId: string, options: { revision?: number; limit?: number; offset?: number }) {
+  return post(studioRoutes.runSavedQuery, { workspacePath: resolve(workspacePath), queryId, ...options }, queryResultSchema);
+}
+
+export function getApprovedAsset(workspacePath: string, assetId: string) {
+  return post(studioRoutes.downloadAsset, { workspacePath: resolve(workspacePath), assetId }, assetReleaseSchema);
+}
+
+async function readStringReply(path: string, body: unknown, field: string): Promise<string> {
+  const response = await request(await getEndpoint(), 'POST', path, operationTimeout, body);
+  const value = response.body;
+  if (typeof value !== 'object' || value === null || !Object.hasOwn(value, field)) throw invalidResponse();
+  const member = (value as Record<string, unknown>)[field];
+  if (typeof member !== 'string' || !member.length) throw invalidResponse();
+  return member;
+}
+
+export async function issueAgentToken(workspacePath: string): Promise<{ token: string }> {
+  operatorOnly();
+  return { token: await readStringReply(studioRoutes.agentToken, { workspacePath: resolve(workspacePath) }, 'token') };
+}
+
+export async function launchStudio(workspacePath?: string): Promise<{ url: string }> {
+  operatorOnly();
+  const url = new URL(await readStringReply(studioRoutes.launch, {}, 'url'));
+  if (url.protocol !== 'http:' || url.hostname !== loopback || url.pathname !== '/studio/') throw invalidResponse();
+  if (workspacePath !== undefined) url.searchParams.set('workspace', resolve(workspacePath));
+  return { url: url.href };
+}
+
+export async function studioAddress(workspacePath: string, view: string, id: string, versionId?: string, revision?: number): Promise<string> {
+  const discovery = await getEndpoint();
+  const url = new URL(`http://${loopback}:${discovery.port}/studio/`);
+  url.searchParams.set('workspace', resolve(workspacePath));
+  url.searchParams.set('view', view);
+  url.searchParams.set('id', id);
+  if (versionId !== undefined) url.searchParams.set('version', versionId);
+  if (revision !== undefined) url.searchParams.set('revision', String(revision));
+  return url.href;
 }

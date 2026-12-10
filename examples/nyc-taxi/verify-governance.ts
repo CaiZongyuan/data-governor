@@ -38,11 +38,11 @@ try {
 
   const pipeline = await catalog.registerPipeline(workspacePath, {
     name: 'January trips with recorded nonnegative distance', input,
-    output: { kind: 'new', name: 'January trips for the sample analysis' },
-    sql: `SELECT VendorID AS vendor_id, tpep_pickup_datetime AS pickup_at, trip_distance AS distance_mi FROM data ${filter}`,
+    output: { kind: 'existing', datasetId: raw.datasetId },
+    sql: `SELECT * FROM data ${filter}`,
     contract: [
-      { id: 'pickup-recorded', kind: 'not-null', column: 'pickup_at', severity: 'error' },
-      { id: 'distance-recorded', kind: 'not-null', column: 'distance_mi', severity: 'error' },
+      { id: 'pickup-recorded', kind: 'not-null', column: 'tpep_pickup_datetime', severity: 'error' },
+      { id: 'distance-recorded', kind: 'not-null', column: 'trip_distance', severity: 'error' },
     ],
   });
   const started = await catalog.startRun(workspacePath, {
@@ -53,7 +53,8 @@ try {
   const committed = await catalog.approveRun(workspacePath, started.id, 'local verification reviewer');
   assert.equal(committed.status, 'succeeded');
   assert.ok(committed.output);
-  assert.notEqual(committed.output.datasetId, raw.datasetId);
+  assert.equal(committed.output.datasetId, raw.datasetId);
+  assert.equal(committed.output.version, 2);
   const query = await catalog.saveQuery(workspacePath, {
     name: 'January governed row count', dataset: { datasetId: committed.output.datasetId, versionId: committed.output.id },
     sql: 'SELECT count(*)::VARCHAR AS trips FROM data',
@@ -61,6 +62,25 @@ try {
 
   const imported = await catalog.resolveDatasetVersion(workspacePath, input.datasetId, input.versionId);
   const baseline = await runQuery({ filePath: imported.filePath, sql: `SELECT count(*)::VARCHAR AS trips FROM data ${filter}`, parameters: [], limit: 1, offset: 0 });
+
+  const aggregation = await catalog.registerPipeline(workspacePath, {
+    name: 'January trips by pickup day', input: query.dataset,
+    output: { kind: 'new', name: 'NYC TLC daily totals' },
+    sql: 'SELECT CAST(tpep_pickup_datetime AS DATE) AS pickup_day, count(*) AS trips FROM data GROUP BY 1',
+    contract: [{ id: 'one-row-per-day', kind: 'unique', column: 'pickup_day', severity: 'error' }],
+  });
+  const aggregationRun = await catalog.startRun(workspacePath, {
+    pipelineId: aggregation.id, revision: aggregation.revision, authorizedBy: 'local verification operator', idempotencyKey: 'nyc-daily',
+  });
+  const dailyCandidate = await waitForResult(aggregationRun.id);
+  assert.equal(dailyCandidate.status, 'awaiting_approval', JSON.stringify(dailyCandidate.error));
+  assert.equal(dailyCandidate.report?.rowCount, 31);
+  assert.deepEqual(dailyCandidate.input, query.dataset);
+  const daily = await catalog.approveRun(workspacePath, aggregationRun.id, 'local verification reviewer');
+  assert.ok(daily.output);
+  assert.notEqual(daily.output.datasetId, raw.datasetId);
+  assert.equal(daily.output.version, 1);
+
   catalog.close();
   catalog = new Catalog(engines);
   const persisted = await catalog.getSavedQuery(workspacePath, query.id, query.revision);
@@ -68,7 +88,18 @@ try {
   const result = await runQuery({ filePath: governed.filePath, sql: persisted.sql, parameters: persisted.parameters, limit: 1, offset: 0 });
   assert.deepEqual(result, baseline);
   assert.equal(Number(result.rows[0]?.[0]), candidate.report?.rowCount);
-  console.log(JSON.stringify({ rawRows: sample.rows, governedRows: candidate.report?.rowCount, quality: candidate.report, matchesOriginalQuery: true, reopenedQuery: persisted.revision }, null, 2));
+  const dailyVersion = await catalog.resolveDatasetVersion(workspacePath, daily.output.datasetId, daily.output.id);
+  const dailyBaseline = await runQuery({
+    filePath: imported.filePath, sql: `SELECT CAST(tpep_pickup_datetime AS DATE)::VARCHAR AS pickup_day,
+      count(*)::VARCHAR AS trips FROM data ${filter} GROUP BY 1 ORDER BY 1`, parameters: [], limit: 31, offset: 0,
+  });
+  const dailyResult = await runQuery({
+    filePath: dailyVersion.filePath, sql: 'SELECT pickup_day::VARCHAR AS pickup_day, trips::VARCHAR AS trips FROM data ORDER BY 1',
+    parameters: [], limit: 31, offset: 0,
+  });
+  assert.deepEqual(dailyResult, dailyBaseline);
+  console.log(JSON.stringify({ rawRows: sample.rows, governedRows: candidate.report?.rowCount, quality: candidate.report,
+    matchesOriginalQuery: true, reopenedQuery: persisted.revision, dailyRows: dailyResult.rows.length, matchesDailyBaseline: true }, null, 2));
 } finally {
   catalog.close();
   assert.equal(dirname(workspacePath), temp);
