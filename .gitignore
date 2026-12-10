@@ -1,4 +1,5 @@
 .references/
 .worktrees/
 node_modules/
+apps/studio/dist/
 examples/nyc-taxi/data/
