@@ -7,6 +7,8 @@ import { startsWithSelectOrWith } from './sql.ts';
 
 export { profileDataset, verifyDataset } from './quality.ts';
 export { transformDataset } from './transform.ts';
+export { inspectDashboard, runDashboardQuery } from './dashboard.ts';
+export type { DashboardData } from './dashboard.ts';
 
 const queryOptions = queryInputSchema.pick({ sql: true, parameters: true, limit: true, offset: true });
 const maxResultBytes = 8 * 1024 * 1024;

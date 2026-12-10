@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -7,12 +8,15 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DuckDBInstance, quotedString } from '@duckdb/node-api';
-import { profileDataset, runQuery, transformDataset, verifyDataset } from '@data-governor/compute';
+import { profileDataset, runDashboardQuery, runQuery, transformDataset, verifyDataset } from '@data-governor/compute';
 import { Catalog } from '@data-governor/core';
 import { protocolVersion, routes } from '@data-governor/protocol';
 import type { AssetManifest, DatasetProfile, DatasetVersion, ImportedAsset, PipelineInput, PipelineRevision, QualityReport, QueryResult, Run, SavedQuery, Workspace } from '@data-governor/protocol';
+import { dashboardArrowContentType, dashboardRoutes } from '@data-governor/protocol/dashboard';
+import type { DashboardDefinition, DashboardSession, SavedDashboard } from '@data-governor/protocol/dashboard';
 import { studioRoutes, workspaceContentsSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease } from '@data-governor/protocol/studio';
+import { createAdaptorServer } from '@hono/node-server';
 import { createApp } from './http.ts';
 
 const host = '127.0.0.1:4100';
@@ -21,14 +25,14 @@ const operatorToken = 'private-operator-test-token';
 const operator = { Authorization: `Bearer ${operatorToken}` };
 const compute = { profileDataset, runQuery, transformDataset, verifyDataset };
 
-function createHarness(studioDirectory?: string) {
+function createHarness(studioDirectory?: string, dashboardQuery?: typeof runDashboardQuery, authority = () => host) {
   const catalog = new Catalog(compute);
   const shutdown = new AbortController();
   const health = { protocolVersion, instanceId: randomUUID(), pid: process.pid } as const;
-  const app = createApp({ health, token: operatorToken, authority: () => host, catalog, runQuery, shutdown, inFlight: new Set(), studioDirectory });
-  const get = (path: string, headers: Record<string, string> = operator) => app.request(`${origin}${path}`, { headers: { Host: host, ...headers } });
-  const post = (path: string, body: unknown, headers: Record<string, string> = operator) => app.request(`${origin}${path}`, {
-    method: 'POST', headers: { Host: host, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+  const app = createApp({ health, token: operatorToken, authority, catalog, runQuery, runDashboardQuery: dashboardQuery, shutdown, inFlight: new Set(), studioDirectory });
+  const get = (path: string, headers: Record<string, string> = operator) => app.request(`http://${authority()}${path}`, { headers: { Host: authority(), ...headers } });
+  const post = (path: string, body: unknown, headers: Record<string, string> = operator) => app.request(`http://${authority()}${path}`, {
+    method: 'POST', headers: { Host: authority(), 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
   });
   async function json<T>(path: string, body: unknown, headers?: Record<string, string>, status = 200): Promise<T> {
     const response = await post(path, body, headers);
@@ -42,14 +46,15 @@ function createHarness(studioDirectory?: string) {
     assert.ok(ticket);
     return { url, ticket };
   }
-  async function session(ticket: string) {
-    const response = await post(studioRoutes.session, { ticket }, { Origin: origin });
+  async function session(ticket: string, cookie?: string) {
+    const requestOrigin = `http://${authority()}`;
+    const response = await post(studioRoutes.session, { ticket }, { Origin: requestOrigin, ...(cookie && { Cookie: cookie }) });
     assert.equal(response.status, 204);
     const setCookie = response.headers.get('Set-Cookie');
     assert.ok(setCookie);
-    return { setCookie, headers: { Cookie: setCookie.split(';')[0], Origin: origin } };
+    return { setCookie, headers: { Cookie: setCookie.split(';')[0], Origin: requestOrigin } };
   }
-  return { catalog, shutdown, get, post, json, launch, session };
+  return { app, catalog, shutdown, get, post, json, launch, session };
 }
 
 async function scratch(t: TestContext) {
@@ -237,6 +242,193 @@ test('Studio governs a dataset and verifies a released Asset with scoped agent a
     assert.deepEqual(contents.runs.map(run => run.status), ['cancelled', 'succeeded']);
     assert.deepEqual(contents.exports, [release]);
   } finally {
+    await api.catalog.close();
+  }
+});
+
+test('Dashboard revisions reopen the pinned data after a newer Dataset Version is committed', { timeout: 12_000 }, async t => {
+  const root = await scratch(t);
+  const workspacePath = join(root, 'workspace');
+  const other = join(root, 'other');
+  const sourcePath = join(root, 'source.parquet');
+  await fixture(sourcePath);
+  let api = createHarness();
+  try {
+    await api.catalog.createWorkspace(workspacePath);
+    await api.catalog.createWorkspace(other);
+    const v1 = await api.catalog.importDataset({ workspacePath, sourcePath });
+    const dataset = { datasetId: v1.datasetId, versionId: v1.id };
+    const definition: DashboardDefinition = {
+      name: 'Pinned analysis', dataset, spec: { plot: [{ mark: 'barY', data: { from: 'data' }, x: 'id' }] },
+      layout: [{ id: 'table', kind: 'table', columns: ['id', 'label'] }],
+      filters: [{ op: 'eq', column: 'label', value: 'a' }],
+    };
+    let studio = (await api.session((await api.launch()).ticket)).headers;
+    const { token } = await api.json<{ token: string }>(studioRoutes.agentToken, { workspacePath });
+    for (const path of Object.values(dashboardRoutes)) {
+      assert.equal((await api.post(path, { workspacePath })).status, 403, path);
+      assert.equal((await api.post(path, { workspacePath }, { Authorization: `Bearer ${token}` })).status, 403, path);
+      assert.equal((await api.post(path, { workspacePath }, { Cookie: studio.Cookie })).status, 403, path);
+    }
+    const saved = await api.json<SavedDashboard>(dashboardRoutes.save, { workspacePath, ...definition }, studio, 201);
+    assert.deepEqual(saved.spec, definition.spec);
+    const next = await api.json<SavedDashboard>(dashboardRoutes.save, {
+      workspacePath, ...definition, name: 'Renamed', id: saved.id, expectedRevision: 1,
+    }, studio, 201);
+    assert.equal(next.revision, 2);
+    assert.equal((await api.json<{ code: string }>(dashboardRoutes.save, {
+      workspacePath, ...definition, id: saved.id, expectedRevision: 1,
+    }, studio, 409)).code, 'REVISION_CONFLICT');
+    assert.deepEqual(await api.json(dashboardRoutes.list, { workspacePath }, studio), [next]);
+    assert.deepEqual(await api.json(dashboardRoutes.list, { workspacePath: other }, studio), []);
+    assert.equal((await api.post(dashboardRoutes.get, { workspacePath: other, id: saved.id }, studio)).status, 404);
+    assert.equal((await api.post(dashboardRoutes.save, { workspacePath: other, ...definition }, studio)).status, 404);
+
+    const pin = { workspacePath, id: saved.id, revision: 1 };
+    const open = () => api.json<DashboardSession>(dashboardRoutes.openSession, pin, studio);
+    const session = await open();
+    assert.deepEqual(session.dataset, dataset);
+    assert.equal(session.revision, 1);
+    assert.deepEqual(session.columns, [{ name: 'id', type: 'INTEGER' }, { name: 'label', type: 'VARCHAR' }]);
+    const query = { workspacePath, sessionId: session.sessionId, requestId: 'page', generation: 0, viewId: 'table', op: 'page' };
+    const response = await api.post(dashboardRoutes.query, query, studio);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Content-Type'), dashboardArrowContentType);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    const before = await response.bytes();
+    assert.equal((await api.post(dashboardRoutes.query, { ...query, workspacePath: other }, studio)).status, 403);
+    const otherStudio = (await api.session((await api.launch()).ticket)).headers;
+    for (const path of [dashboardRoutes.query, dashboardRoutes.cancelQuery, dashboardRoutes.closeSession]) {
+      const { requestId, sessionId } = query;
+      const body = path === dashboardRoutes.query ? query : { workspacePath, sessionId, ...(path === dashboardRoutes.cancelQuery && { requestId }) };
+      assert.equal((await api.post(path, body, otherStudio)).status, 403);
+    }
+    for (const body of [
+      { ...query, sql: 'SELECT 1' }, { ...query, op: 'exec' }, { ...query, op: 'aggregate' }, { ...query, limit: 1001 },
+      { ...query, viewId: 'other' }, { ...query, op: 'distinct', column: 'missing' },
+      { ...query, filters: [{ op: 'eq', column: 'missing', value: 1 }] },
+      { ...query, filters: [{ op: 'dateRange', column: 'label', from: '2026-12-01' }] },
+    ]) assert.equal((await api.post(dashboardRoutes.query, body, studio)).status, 422, JSON.stringify(body));
+    assert.equal((await api.post(dashboardRoutes.openSession, {
+      workspacePath, draft: { ...definition, layout: [{ id: 'bad', kind: 'table', columns: ['unknown'] }] },
+    }, studio)).status, 422);
+    assert.equal((await api.post(dashboardRoutes.openSession, { workspacePath, id: saved.id }, studio)).status, 422);
+
+    const pipeline = await api.catalog.registerPipeline(workspacePath, {
+      name: 'New Dataset Version', input: dataset, output: { kind: 'existing', datasetId: v1.datasetId },
+      sql: 'SELECT id + 100 AS id, label FROM data',
+      contract: [{ id: 'required', kind: 'not-null', column: 'label', severity: 'error' }],
+    });
+    let run = await api.catalog.startRun(workspacePath, {
+      pipelineId: pipeline.id, revision: pipeline.revision, authorizedBy: 'operator', idempotencyKey: 'dashboard-v2',
+    });
+    while (['running', 'validating'].includes(run.status)) {
+      await delay(20, undefined, { signal: t.signal });
+      run = await api.catalog.getRun(workspacePath, run.id);
+    }
+    assert.equal(run.status, 'awaiting_approval');
+    const v2 = (await api.catalog.approveRun(workspacePath, run.id, 'operator')).output!;
+    assert.equal(v2.version, 2);
+    assert.equal(v2.datasetId, v1.datasetId);
+
+    api.shutdown.abort();
+    await api.catalog.close();
+    api = createHarness();
+    studio = (await api.session((await api.launch()).ticket)).headers;
+    assert.deepEqual(await api.json(dashboardRoutes.get, pin, studio), saved);
+    const reopened = await open();
+    assert.deepEqual(reopened.dataset, dataset);
+    const freshQuery = { ...query, sessionId: reopened.sessionId };
+    const fixed = await api.post(dashboardRoutes.query, freshQuery, studio);
+    assert.equal(fixed.status, 200);
+    assert.deepEqual(await fixed.bytes(), before);
+    const draft = await api.json<DashboardSession>(dashboardRoutes.openSession, {
+      workspacePath, draft: { ...definition, dataset: { datasetId: v2.datasetId, versionId: v2.id } },
+    }, studio);
+    const changed = await api.post(dashboardRoutes.query, { ...query, sessionId: draft.sessionId }, studio);
+    assert.equal(changed.status, 200);
+    assert.notDeepEqual(await changed.bytes(), before);
+    const close = { workspacePath, sessionId: reopened.sessionId };
+    assert.equal((await api.post(dashboardRoutes.closeSession, close, studio)).status, 204);
+    assert.equal((await api.post(dashboardRoutes.closeSession, close, studio)).status, 204);
+    assert.equal((await api.post(dashboardRoutes.query, freshQuery, studio)).status, 404);
+  } finally {
+    api.shutdown.abort();
+    await api.catalog.close();
+  }
+});
+
+test('Dashboard HTTP aborts disconnected, superseded, explicitly cancelled and abandoned requests', { timeout: 12_000 }, async t => {
+  const started = new Map<string, () => void>();
+  let signalDisconnected!: (reason: unknown) => void;
+  const serverAbort = new Promise<unknown>(resolve => { signalDisconnected = resolve; });
+  const run: typeof runDashboardQuery = async (data, input, signal) => {
+    if (input.requestId === 'fresh') return runDashboardQuery(data, input, signal);
+    assert.ok(started.has(input.requestId));
+    started.get(input.requestId)!();
+    if (!signal.aborted) await once(signal, 'abort');
+    if (input.requestId === 'disconnect') signalDisconnected(signal.reason);
+    signal.throwIfAborted();
+    throw new Error('Expected cancellation');
+  };
+  const root = await scratch(t);
+  const sourcePath = join(root, 'source.parquet');
+  const workspacePath = join(root, 'workspace');
+  await fixture(sourcePath);
+  let address = '';
+  const api = createHarness(undefined, run, () => address);
+  const server = createAdaptorServer({ fetch: api.app.fetch, overrideGlobalObjects: false });
+  server.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const listening = server.address();
+    assert.ok(listening && typeof listening === 'object');
+    address = `127.0.0.1:${listening.port}`;
+    await api.catalog.createWorkspace(workspacePath);
+    const version = await api.catalog.importDataset({ workspacePath, sourcePath });
+    const studio = (await api.session((await api.launch()).ticket)).headers;
+    const { sessionId } = await api.json<DashboardSession>(dashboardRoutes.openSession, { workspacePath, draft: {
+      name: 'Draft', dataset: { datasetId: version.datasetId, versionId: version.id }, spec: {}, filters: [],
+      layout: [{ id: 'table', kind: 'table', columns: ['id'] }],
+    } }, studio);
+    const scoped = { workspacePath, sessionId };
+    const query = { ...scoped, generation: 0, viewId: 'table', op: 'page' };
+    const request = async (requestId: string, via: (body: unknown) => Promise<Response>, generation = 0) => {
+      const ready = new Promise<void>(resolve => { started.set(requestId, resolve); });
+      const response = via({ ...query, requestId, generation });
+      await ready;
+      return { response };
+    };
+    const viaApp = async (body: unknown) => api.post(dashboardRoutes.query, body, studio);
+    const disconnected = new AbortController();
+    const { response: disconnectedQuery } = await request('disconnect', body => fetch(`http://${address}${dashboardRoutes.query}`, {
+      method: 'POST', headers: { ...studio, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: disconnected.signal,
+    }));
+    const clientAbort = assert.rejects(disconnectedQuery, { name: 'AbortError' });
+    disconnected.abort();
+    await clientAbort;
+    assert.match(String(await serverAbort), /client connection prematurely closed/i);
+
+    const held = await Promise.all(['a', 'b', 'c', 'd'].map(id => request(id, viaApp, 1)));
+    assert.equal((await viaApp({ ...query, generation: 1, requestId: 'excess' })).status, 429);
+    assert.equal((await viaApp({ ...query, generation: 2, requestId: 'fresh' })).status, 200);
+    for (const { response: pending } of held) {
+      const response = await pending;
+      assert.equal(response.status, 409);
+      assert.equal((await response.json()).code, 'DASHBOARD_QUERY_SUPERSEDED');
+    }
+    assert.equal((await viaApp({ ...query, requestId: 'obsolete' })).status, 409);
+
+    const { response: cancelled } = await request('cancel', viaApp, 2);
+    assert.equal((await api.post(dashboardRoutes.cancelQuery, { ...scoped, requestId: 'cancel' }, studio)).status, 204);
+    assert.equal((await cancelled).status, 499);
+    const { response: closed } = await request('close', viaApp, 2);
+    assert.equal((await api.post(dashboardRoutes.closeSession, scoped, studio)).status, 204);
+    assert.equal((await closed).status, 499);
+  } finally {
+    api.shutdown.abort();
+    if ('closeAllConnections' in server) server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
     await api.catalog.close();
   }
 });

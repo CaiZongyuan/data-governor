@@ -6,6 +6,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@data-governor/protocol": "workspace:*",
-    "@duckdb/node-api": "1.4.5-r.1"
+    "@duckdb/node-api": "1.4.5-r.1",
+    "apache-arrow": "21.2.0"
   }
 }

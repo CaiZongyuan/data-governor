@@ -11,6 +11,8 @@ import type {
   AssetExportSource, AssetManifest, DatasetProfile, DatasetRef, DatasetVersion, ImportedAsset, ImportInput, PipelineInput,
   PipelineRevision, QualityReport, QueryInput, QueryResult, Run, SavedQuery, SaveQueryInput, StartRunInput, Workspace,
 } from '@data-governor/protocol';
+import { savedDashboardSchema, saveDashboardSchema } from '@data-governor/protocol/dashboard';
+import type { SavedDashboard, SaveDashboardInput } from '@data-governor/protocol/dashboard';
 import { assetReleaseSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { computeUnavailable } from './compute.ts';
@@ -162,6 +164,23 @@ export class Catalog {
       const { filePath } = await session.resolveDatasetVersion(dataset.datasetId, dataset.versionId);
       return this.#queryFile(filePath, query, pagination);
     });
+  }
+
+  async listDashboards(workspacePath: string): Promise<SavedDashboard[]> {
+    return this.#withWorkspace(workspacePath, false, session => session.listDashboards());
+  }
+
+  async getDashboard(workspacePath: string, dashboardId: string, revision?: number): Promise<SavedDashboard> {
+    const id = validate(savedDashboardSchema.shape.id.safeParse(dashboardId), 'The Dashboard ID must be a UUID.');
+    const selected = validate(savedDashboardSchema.shape.revision.optional().safeParse(revision), 'Invalid Dashboard revision.');
+    return this.#withWorkspace(workspacePath, false, session => session.getDashboard(id.toLowerCase(), selected));
+  }
+
+  async saveDashboard(workspacePath: string, input: SaveDashboardInput): Promise<SavedDashboard> {
+    const data = validate(saveDashboardSchema.safeParse(input), 'Invalid Dashboard definition.');
+    return this.#withWorkspace(workspacePath, false, session => session.saveDashboard({
+      ...data, id: data.id?.toLowerCase(), dataset: normalizeRef(data.dataset),
+    }));
   }
 
   async getAssetExportSource(workspacePath: string, queryId: string, revision: number): Promise<AssetExportSource> {

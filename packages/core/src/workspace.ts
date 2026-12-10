@@ -3,6 +3,8 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import type { SQLOutputValue } from 'node:sqlite';
 import { AppError, assetManifestSchema, datasetVersionSchema, pipelineRevisionSchema, savedQuerySchema, workspaceSchema } from '@data-governor/protocol';
 import type { AssetManifest, DatasetRef, DatasetVersion, ImportedAsset, PipelineInput, PipelineRevision, SavedQuery, SaveQueryInput, Workspace } from '@data-governor/protocol';
+import { savedDashboardSchema } from '@data-governor/protocol/dashboard';
+import type { SavedDashboard, SaveDashboardInput } from '@data-governor/protocol/dashboard';
 import { assetReleaseSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { LocalStorage } from '@data-governor/storage';
@@ -11,6 +13,8 @@ import { RunStore } from './runs.ts';
 
 const sqliteBusy = 5;
 const sqliteLocked = 6;
+const revisionKinds = { pipeline: 'PIPELINE_NOT_FOUND', query: 'QUERY_NOT_FOUND', dashboard: 'DASHBOARD_NOT_FOUND' } as const;
+type RevisionKind = keyof typeof revisionKinds;
 
 const migrations = [
   `CREATE TABLE workspaces (
@@ -193,7 +197,7 @@ export class WorkspaceSession {
       .all(this.#workspace.id).map(row => datasetVersionSchema.parse(row));
     const revisions = this.#db.prepare(`
       SELECT r.kind, d.snapshot FROM resource_revisions AS d JOIN resources AS r ON r.id = d.resource_id
-      WHERE r.workspace_id = ? ORDER BY r.rowid, d.revision DESC
+      WHERE r.workspace_id = ? AND r.kind IN ('pipeline', 'query') ORDER BY r.rowid, d.revision DESC
     `).all(this.#workspace.id);
     const pipelines: PipelineRevision[] = [];
     const queries: SavedQuery[] = [];
@@ -266,6 +270,31 @@ export class WorkspaceSession {
   getSavedQuery(id: string, revision?: number): SavedQuery {
     const row = this.#readRevision(id, 'query', revision);
     return savedQuerySchema.parse(JSON.parse(String(row.snapshot)));
+  }
+
+  listDashboards(): SavedDashboard[] {
+    return this.#db.prepare(`
+      SELECT d.snapshot FROM resources AS r JOIN resource_revisions AS d ON d.resource_id = r.id
+      WHERE r.workspace_id = ? AND r.kind = 'dashboard' AND d.revision = (
+        SELECT MAX(revision) FROM resource_revisions WHERE resource_id = r.id
+      ) ORDER BY r.rowid
+    `).all(this.#workspace.id).map(row => savedDashboardSchema.parse(JSON.parse(String(row.snapshot))));
+  }
+
+  getDashboard(id: string, revision?: number): SavedDashboard {
+    const row = this.#readRevision(id, 'dashboard', revision);
+    return savedDashboardSchema.parse(JSON.parse(String(row.snapshot)));
+  }
+
+  saveDashboard(input: SaveDashboardInput): SavedDashboard {
+    const { id = randomUUID(), expectedRevision, ...definition } = input;
+    return transaction(this.#db, () => {
+      const revision = this.#nextRevision(id, 'dashboard', definition.name, expectedRevision);
+      this.#datasetVersion(definition.dataset);
+      const snapshot = savedDashboardSchema.parse({ ...definition, id, revision });
+      this.#insertRevision(snapshot);
+      return snapshot;
+    });
   }
 
   async importAssetVersion(manifest: AssetManifest, manifestSha256: string, sourcePath: string): Promise<ImportedAsset> {
@@ -382,7 +411,7 @@ export class WorkspaceSession {
     return { manifest, local: { assetId: manifest.id, version, query } };
   }
 
-  #readRevision(id: string, kind: 'pipeline' | 'query', revision?: number) {
+  #readRevision(id: string, kind: RevisionKind, revision?: number) {
     const row = this.#db.prepare(`
       SELECT d.snapshot, d.derived_dataset_id FROM resource_revisions AS d
       JOIN resources AS r ON r.id = d.resource_id
@@ -390,12 +419,12 @@ export class WorkspaceSession {
       ORDER BY d.revision DESC LIMIT 1
     `).get(id, kind, this.#workspace.id, revision ?? null, revision ?? null);
     if (!row) {
-      throw new AppError(kind === 'pipeline' ? 'PIPELINE_NOT_FOUND' : 'QUERY_NOT_FOUND', 'The resource revision could not be found in this workspace.', 404);
+      throw new AppError(revisionKinds[kind], 'The resource revision could not be found in this workspace.', 404);
     }
     return row;
   }
 
-  #nextRevision(id: string, kind: 'pipeline' | 'query', name: string, expectedRevision?: number): number {
+  #nextRevision(id: string, kind: RevisionKind, name: string, expectedRevision?: number): number {
     const current = this.#db.prepare(`
       SELECT r.kind, MAX(d.revision) AS revision FROM resources AS r
       LEFT JOIN resource_revisions AS d ON d.resource_id = r.id WHERE r.id = ? GROUP BY r.id
@@ -420,7 +449,7 @@ export class WorkspaceSession {
     return snapshot;
   }
 
-  #insertRevision(snapshot: PipelineRevision | SavedQuery, derivedDatasetId: string | null = null): void {
+  #insertRevision(snapshot: PipelineRevision | SavedQuery | SavedDashboard, derivedDatasetId: string | null = null): void {
     this.#db.prepare(`INSERT INTO resource_revisions (resource_id, revision, snapshot, derived_dataset_id) VALUES (?, ?, ?, ?)`)
       .run(snapshot.id, snapshot.revision, JSON.stringify(snapshot), derivedDatasetId);
   }

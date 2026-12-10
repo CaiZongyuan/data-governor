@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { relative, resolve } from 'node:path';
 import { apiPrefix, AppError, routes } from '@data-governor/protocol';
+import { dashboardRoutes } from '@data-governor/protocol/dashboard';
 import { studioRoutes } from '@data-governor/protocol/studio';
 import type { Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
@@ -10,6 +11,7 @@ const ticketLifetime = 120_000;
 const operatorOnly = new Set<string>([routes.health, routes.stop, studioRoutes.launch, studioRoutes.agentToken]);
 const studioOnly = new Set<string>([
   studioRoutes.startRun, studioRoutes.approveRun, studioRoutes.cancelRun, studioRoutes.exportAsset, studioRoutes.importAsset,
+  ...Object.values(dashboardRoutes),
 ]);
 const agentPosts = new Set<string>([
   routes.executeQuery, studioRoutes.contents, studioRoutes.profile, studioRoutes.registerPipeline, studioRoutes.getPipeline,
@@ -21,7 +23,7 @@ interface AgentGrant {
   issuedPath: string;
 }
 
-export type AccessEnv = { Variables: { agentGrant?: AgentGrant } };
+export type AccessEnv = { Variables: { agentGrant?: AgentGrant; studioSession?: AbortSignal } };
 
 export function isStudioPageRequest({ method, path }: Context['req']): boolean {
   return (method === 'GET' || method === 'HEAD') && (path === '/studio' || path.startsWith('/studio/'));
@@ -47,7 +49,7 @@ export function createAccess(operatorToken: string) {
   const operator = Buffer.from(`Bearer ${operatorToken}`);
   const agents = new Map<string, AgentGrant>();
   const tickets = new Map<string, number>();
-  const sessions = new Set<string>();
+  const sessions = new Map<string, AbortController>();
 
   return {
     authorize(c: Context<AccessEnv>, origin: string): void {
@@ -75,10 +77,12 @@ export function createAccess(operatorToken: string) {
         requireOrigin(c, origin);
         return;
       } else {
-        const session = getCookie(c, sessionCookie);
-        if (session && sessions.has(session)) {
+        const cookie = getCookie(c, sessionCookie);
+        const session = cookie && sessions.get(cookie);
+        if (session) {
           if (operatorOnly.has(path)) throw new AppError('FORBIDDEN', 'This operation requires the operator token.', 403);
           if (method === 'POST') requireOrigin(c, origin);
+          c.set('studioSession', session.signal);
           return;
         }
       }
@@ -108,9 +112,12 @@ export function createAccess(operatorToken: string) {
         throw new AppError('UNAUTHORIZED', 'The Studio launch ticket is invalid, expired, or already used.', 401);
       }
       const existing = getCookie(c, sessionCookie);
-      if (existing) sessions.delete(existing);
+      if (existing) {
+        sessions.get(existing)?.abort(new AppError('UNAUTHORIZED', 'The Studio session has been replaced.', 401));
+        sessions.delete(existing);
+      }
       const session = randomBytes(32).toString('hex');
-      sessions.add(session);
+      sessions.set(session, new AbortController());
       setCookie(c, sessionCookie, session, { path: apiPrefix, httpOnly: true, sameSite: 'Strict' });
     },
   };
