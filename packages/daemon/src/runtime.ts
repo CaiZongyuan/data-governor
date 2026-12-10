@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createAdaptorServer } from '@hono/node-server';
 import { protocolVersion } from '@data-governor/protocol';
 import type { Health } from '@data-governor/protocol';
@@ -8,6 +9,7 @@ import { discoveryFile, loopback, writeDiscovery } from './discovery.ts';
 import { createApp } from './http.ts';
 import type { DaemonDependencies } from './http.ts';
 import { acquireInstanceLock } from './instance-lock.ts';
+import { WorkspaceHistory } from './workspace-history.ts';
 
 export async function runDaemon(
   directory: string,
@@ -23,12 +25,14 @@ export async function runDaemon(
     if (shutdown.signal.aborted) return;
 
     const catalog = dependencies.createCatalog();
+    let workspaceHistory: WorkspaceHistory | undefined;
     try {
+      workspaceHistory = new WorkspaceHistory(join(directory, 'workspaces.sqlite'));
       const health: Health = { protocolVersion, instanceId: randomUUID(), pid: process.pid };
       const token = randomBytes(32).toString('hex');
       const inFlight = new Set<Promise<void>>();
       let host = '';
-      const app = createApp({ health, token, authority: () => host, catalog, runQuery: dependencies.runQuery, shutdown, inFlight });
+      const app = createApp({ health, token, authority: () => host, catalog, runQuery: dependencies.runQuery, shutdown, inFlight, workspaceHistory });
       const server = createAdaptorServer({
         fetch: app.fetch,
         hostname: loopback,
@@ -57,7 +61,11 @@ export async function runDaemon(
         await Promise.allSettled(inFlight);
       }
     } finally {
-      await catalog.close();
+      try {
+        await catalog.close();
+      } finally {
+        workspaceHistory?.close();
+      }
     }
   } finally {
     try {

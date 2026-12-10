@@ -181,7 +181,7 @@ button:not(:disabled) { cursor: pointer; }
 .welcome-content { width: min(760px, calc(100% - 36px)); margin: clamp(27px, 8vh, 74px) auto 50px; }
 .welcome-content h1 { font-size: 32px; }
 .welcome-content .page-heading { margin-bottom: 0; }
-.welcome-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 19px 0 24px; }
+.welcome-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 19px 0 24px; }
 .welcome-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; min-height: 78px; padding: 10px; text-align: left; white-space: normal; }
 .welcome-option > .icon:first-child, .resource-row > .icon:first-child { color: var(--accent); }
 .welcome-option strong, .welcome-option small, .resource-row strong, .resource-row small { display: block; }

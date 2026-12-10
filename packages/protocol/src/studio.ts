@@ -4,6 +4,7 @@ import { apiPrefix, assetManifestSchema, datasetVersionSchema, importedAssetSche
 export const studioRoutes = {
   launch: `${apiPrefix}/studio/launch`, session: `${apiPrefix}/studio/session`, events: `${apiPrefix}/studio/events`,
   agentToken: `${apiPrefix}/agent/tokens`, contents: `${apiPrefix}/workspaces/contents`,
+  workspaceHistory: `${apiPrefix}/workspaces/history`, discoverWorkspaces: `${apiPrefix}/workspaces/discover`,
   profile: `${apiPrefix}/datasets/profile`,
   registerPipeline: `${apiPrefix}/pipelines/register`, getPipeline: `${apiPrefix}/pipelines/get`,
   startRun: `${apiPrefix}/runs/start`, getRun: `${apiPrefix}/runs/get`,
@@ -20,3 +21,8 @@ export const workspaceContentsSchema = z.strictObject({
 });
 export type AssetRelease = z.infer<typeof assetReleaseSchema>;
 export type WorkspaceContents = z.infer<typeof workspaceContentsSchema>;
+
+export interface WorkspaceDiscovery {
+  workspaces: z.infer<typeof workspaceSchema>[];
+  truncated: boolean;
+}

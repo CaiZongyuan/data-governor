@@ -45,6 +45,7 @@ import type { AccessEnv } from './access.ts';
 import { DashboardSessions } from './dashboard.ts';
 import { workspaceEvents } from './events.ts';
 import { serveStudioFile } from './studio-files.ts';
+import type { WorkspaceHistory } from './workspace-history.ts';
 
 type MaybePromise<T> = T | Promise<T>;
 
@@ -116,8 +117,9 @@ export function createApp(options: {
   shutdown: AbortController;
   inFlight: Set<Promise<void>>;
   studioDirectory?: string;
+  workspaceHistory?: WorkspaceHistory;
 }): Hono<AccessEnv> {
-  const { health, token, authority, catalog, runQuery, shutdown, inFlight, studioDirectory } = options;
+  const { health, token, authority, catalog, runQuery, shutdown, inFlight, studioDirectory, workspaceHistory } = options;
   const access = createAccess(token);
   const dashboards = new DashboardSessions(catalog, shutdown.signal, options.runDashboardQuery);
   const app = new Hono<AccessEnv>();
@@ -159,7 +161,15 @@ export function createApp(options: {
   });
   app.post(routes.createWorkspace, async c => {
     const { path } = await readInput(c, workspaceInputSchema);
-    return c.json(workspaceSchema.parse(await catalog.createWorkspace(path)), 201);
+    const workspace = workspaceSchema.parse(await catalog.createWorkspace(path));
+    workspaceHistory?.remember(workspace);
+    return c.json(workspace, 201);
+  });
+  app.get(studioRoutes.workspaceHistory, async c => c.json(await workspaceHistory?.list() ?? []));
+  app.post(studioRoutes.discoverWorkspaces, async c => {
+    const { path } = await readInput(c, workspaceInputSchema);
+    if (!workspaceHistory) throw new AppError('WORKSPACE_HISTORY_UNAVAILABLE', '工作区历史暂不可用。', 503);
+    return c.json(await workspaceHistory.discover(path));
   });
   app.post(routes.importDataset, async c => {
     const input = await readInput(c, importInputSchema);
@@ -239,7 +249,9 @@ export function createApp(options: {
   });
   app.post(studioRoutes.contents, async c => {
     const { workspacePath } = await readWorkspace(c, workspaceRequest);
-    return c.json(await catalog.listContents(workspacePath));
+    const contents = await catalog.listContents(workspacePath);
+    if (!c.get('agentGrant')) workspaceHistory?.remember(contents.workspace);
+    return c.json(contents);
   });
   app.post(studioRoutes.profile, async c => {
     const { workspacePath, datasetId, versionId } = await readWorkspace(c, workspaceRequest.extend(datasetRefSchema.shape));

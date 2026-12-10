@@ -196,6 +196,8 @@ try {
   assert.notEqual(cliDaemon.instanceId, health.instanceId);
   const attached = await launch();
   assert.deepEqual(await statusDaemon(), cliDaemon);
+  await waitFor(() => attached.page.evaluate(`Array.from(document.querySelectorAll('button.resource-row'))
+    .some(button => button.textContent.includes(${JSON.stringify(workspace)}))`), 'the workspace in Desktop history after a Daemon restart');
   const contents = await studioPost(attached.page, studioRoutes.contents, { workspacePath: workspace });
   assert.equal(contents.status, 200);
   assert.equal(contents.body.runs.find(run => run.id === candidate.id)?.status, 'awaiting_approval');

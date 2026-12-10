@@ -17,6 +17,8 @@ pnpm studio
 
 在 Daemon 重启后，用 `node packages/cli/src/cli.ts studio open` 获取新链接。`DG_HOME` 可指定单独的本地 Daemon 目录。
 
+Studio 和 Desktop 在首页显示同一 Daemon 已记住的工作区。要找回以前建好的工作区，点击 **查找已有工作区**，输入它所在的父目录。Studio 会将识别到的工作区加入历史，可以直接打开其中原有的数据、流程和 Dashboard。
+
 ### 创建 Dashboard
 
 在已有数据集的 Workspace 中打开 **交付 → Dashboard → 新建 Dashboard**。选择数据集和固定版本，在画布中添加表格、柱状图或折线图。在右侧配置字段与聚合，用筛选器或点击图表标记联动其他视图。

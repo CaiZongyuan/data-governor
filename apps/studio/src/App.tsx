@@ -1,6 +1,7 @@
 import { lazy, Suspense, use, useCallback, useEffect, useMemo, useState } from 'react';
+import type { Workspace } from '@data-governor/protocol';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
-import { StudioError } from '@/api';
+import { request, studioRoutes, StudioError } from '@/api';
 import { Catalog } from '@/components/catalog';
 import { DatasetPage } from '@/components/datasets';
 import { Entrance, Overview, SearchDialog, StudioShell } from '@/components/shell';
@@ -27,12 +28,30 @@ function Studio({ session }: { session: Promise<{ error?: unknown }> }) {
   const [location, setLocation] = useState(readLocation);
   const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceAction>();
   const [initialData, setInitialData] = useState<WorkspaceContents>();
+  const [recent, setRecent] = useState<Workspace[]>([]);
+  const [historyError, setHistoryError] = useState<unknown>();
+  const path = location.workspacePath;
 
   useEffect(() => {
     const pop = () => setLocation(readLocation());
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
+
+  useEffect(() => {
+    if (error || (path && !workspaceDialog)) return;
+    let current = true;
+    void request<Workspace[]>(studioRoutes.workspaceHistory).then(workspaces => {
+      if (!current) return;
+      setRecent(workspaces);
+      setHistoryError(undefined);
+    }, cause => {
+      if (!current) return;
+      if (cause instanceof StudioError && cause.status === 404) setRecent(recentWorkspaces());
+      else setHistoryError(cause);
+    });
+    return () => { current = false; };
+  }, [path, workspaceDialog, error]);
 
   const go = useCallback((target: Location) => {
     const url = href(target);
@@ -45,13 +64,13 @@ function Studio({ session }: { session: Promise<{ error?: unknown }> }) {
     <ErrorNotice error={error} />
   </main>;
 
-  const path = location.workspacePath;
-  const recent = recentWorkspaces();
   return <>
     {path ? <WorkspaceStudio key={path} location={location} workspacePath={path} go={go}
       initialData={initialData?.workspace.path === path ? initialData : undefined} switchWorkspace={() => go({ view: 'overview' })}
       chooseWorkspace={() => setWorkspaceDialog('open')} />
-      : <Entrance recent={recent} showDialog={setWorkspaceDialog} open={workspacePath => go({ workspacePath, view: 'overview' })} />}
+      : <Entrance recent={recent} showDialog={setWorkspaceDialog} open={workspacePath => go({ workspacePath, view: 'overview' })}>
+        <ErrorNotice error={historyError} />
+      </Entrance>}
     {workspaceDialog && <WorkspaceDialog key={workspaceDialog} mode={workspaceDialog} recent={recent} close={() => setWorkspaceDialog(undefined)}
       opened={contents => {
         setInitialData(contents);

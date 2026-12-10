@@ -18,15 +18,6 @@ export function recentWorkspaces(): Workspace[] {
   }
 }
 
-export function rememberWorkspace(workspace: Workspace) {
-  const recent = [workspace, ...recentWorkspaces().filter(item => item.path !== workspace.path)].slice(0, 8);
-  try {
-    localStorage.setItem(recentKey, JSON.stringify(recent));
-  } catch {
-    // Workspace links still work when browser storage is unavailable.
-  }
-}
-
 export function groupDatasets(versions: DatasetVersion[]) {
   const groups = new Map<string, DatasetVersion[]>();
   for (const version of versions) {
@@ -53,7 +44,6 @@ export function useWorkspace(workspacePath: string, initialData?: WorkspaceConte
     try {
       const contents = await request<WorkspaceContents>(studioRoutes.contents, { workspacePath });
       if (current === sequence.current) {
-        rememberWorkspace(contents.workspace);
         setData(contents);
         setError(null);
       }

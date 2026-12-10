@@ -97,6 +97,7 @@ export function Entrance({ recent, showDialog, open, children }: {
   const options = [
     { mode: 'create', name: '创建工作区', description: '从本地目录开始导入 Parquet', icon: 'plus' },
     { mode: 'open', name: '打开工作区', description: '继续已有工作', icon: 'folder-open' },
+    { mode: 'discover', name: '查找已有工作区', description: '扫描所选目录及其子目录', icon: 'search' },
     { mode: 'receive', name: '导入资产', description: '选择接收工作区并复核 Asset', icon: 'package' },
   ] as const;
   return <>
