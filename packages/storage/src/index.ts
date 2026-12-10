@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { constants, createWriteStream } from 'node:fs';
-import { link, lstat, mkdir, open, unlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AppError, datasetVersionSchema } from '@data-governor/protocol';
 
 const parquetMagic = Buffer.from('PAR1');
@@ -124,6 +125,28 @@ export class LocalStorage {
   async prepareStorage(): Promise<void> {
     for (const directory of [this.#staging, this.#imports, this.#data, this.#objects]) {
       await prepareDirectory(directory);
+    }
+  }
+
+  async recoverPythonScratch(): Promise<void> {
+    const root = join(this.#staging, 'python');
+    const info = await statIfPresent(root);
+    if (!info) return;
+    if (!info.isDirectory()) throw new AppError('INVALID_WORKSPACE_LAYOUT', 'The Python staging path must be a regular directory.', 422);
+    for (const entry of await readdir(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !datasetVersionSchema.shape.id.safeParse(entry.name).success) continue;
+      const scratch = join(root, entry.name);
+      // An old supervisor keeps the lease open until its job is empty after Daemon death.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await unlinkIfPresent(join(scratch, '.supervisor'));
+          break;
+        } catch (error) {
+          if (attempt >= 50 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+          await delay(100);
+        }
+      }
+      await rm(scratch, { recursive: true, force: true, maxRetries: 3 });
     }
   }
 

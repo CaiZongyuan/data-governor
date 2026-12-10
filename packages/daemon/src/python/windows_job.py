@@ -1,4 +1,4 @@
-"""Win32 process-tree owner for the trusted local proof (Windows x64)."""
+"""Win32 process-tree owner for trusted local execution on Windows x64."""
 
 import ctypes as c
 import msvcrt

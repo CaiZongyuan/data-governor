@@ -36,8 +36,15 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
   const [kind, setKind] = useState<'existing' | 'new'>(initial?.output.kind ?? 'existing');
   const [targetId, setTargetId] = useState(initial?.output.kind === 'existing' ? initial.output.datasetId : preset?.datasetId ?? '');
   const [targetName, setTargetName] = useState(initial?.output.kind === 'new' ? initial.output.name : '');
+  const [outputStorage, setOutputStorage] = useState<'parquet' | 'ducklake'>(initial?.output.storage ?? 'parquet');
   const [sql, setSql] = useState(initial?.sql ?? 'SELECT * FROM data');
   const [parameters, setParameters] = useState(JSON.stringify(initial?.parameters ?? []));
+  const [executor, setExecutor] = useState<'sql' | 'python'>(initial?.python ? 'python' : 'sql');
+  const [environmentId, setEnvironmentId] = useState(initial?.python?.environmentId ?? '');
+  const [scriptSha256, setScriptSha256] = useState(initial?.python?.scriptSha256 ?? '');
+  const [environmentSha256, setEnvironmentSha256] = useState(initial?.python?.environmentSha256 ?? '');
+  const [timeoutMs, setTimeoutMs] = useState(String(initial?.python?.timeoutMs ?? 60_000));
+  const [seed, setSeed] = useState(initial?.python?.seed?.toString() ?? '');
   const [contract, setContract] = useState(JSON.stringify(initial?.contract ?? [], null, 2));
   const [contractEdited, setContractEdited] = useState(false);
   const [authorizing, setAuthorizing] = useState(false);
@@ -53,7 +60,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
   }
   const source = data.datasets.find(dataset => dataset.id === sourceId);
   const input = source ? { datasetId: source.datasetId, versionId: source.id } : registered?.input.versionId === sourceId ? registered.input : null;
-  const storage = initial?.output.storage ? { storage: initial.output.storage } : {};
+  const storage = outputStorage === 'ducklake' ? { storage: outputStorage } : {};
   const output = kind === 'existing' ? { kind, datasetId: targetId, ...storage } : { kind, name: targetName.trim(), ...storage };
   const currentTarget = output.kind === 'existing' ? latestTargets.get(output.datasetId) : undefined;
   const revisionLabel = registered ? `已登记 r${registered.revision}` : '流程草稿';
@@ -62,9 +69,16 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
 
   const parsedContract = readContract(contract);
   const sqlParameters = readParameters(parameters);
+  const python = executor === 'python' ? {
+    environmentId: environmentId.trim(), scriptSha256: scriptSha256.trim().toLowerCase(),
+    environmentSha256: environmentSha256.trim().toLowerCase(), timeoutMs: Number(timeoutMs),
+    seed: seed.trim() ? Number(seed) : undefined,
+  } : undefined;
+  const changedExecutor = python ? !registered?.python || Object.entries(python).some(([key, value]) =>
+    value !== registered.python?.[key as keyof typeof python]) : Boolean(registered?.python) || registered?.sql !== sql.trim() ||
+    !sqlParameters || !sameParameters(registered?.parameters ?? [], sqlParameters);
   const dirty = !registered || registered.name !== name.trim() || registered.input.versionId !== sourceId ||
-    JSON.stringify(registered.output) !== JSON.stringify(output) || registered.sql !== sql.trim() ||
-    !sqlParameters || !sameParameters(registered.parameters, sqlParameters) ||
+    JSON.stringify(registered.output) !== JSON.stringify(output) || changedExecutor ||
     !parsedContract.rules || JSON.stringify(registered.contract) !== JSON.stringify(parsedContract.rules);
 
   function register() {
@@ -74,10 +88,11 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
       if (!input) throw new Error('请选择输入数据版本。');
       if (!parsedContract.rules) throw new Error(parsedContract.error);
       const validated = pipelineInputSchema.safeParse({
-        id: registered?.id, expectedRevision: registered?.revision, name, input, output, sql,
-        contract: parsedContract.rules, parameters: parseJson(parameters, 'SQL 参数'),
+        id: registered?.id, expectedRevision: registered?.revision, name, input, output, contract: parsedContract.rules,
+        ...(python ? { python } : { sql, parameters: parseJson(parameters, 'SQL 参数') }),
       });
-      if (!validated.success) throw new Error('请填写流程名称、SQL 和输出目标，并检查 SQL 参数数组。');
+      if (!validated.success) throw new Error(python ? '请检查流程名称、输出目标、Python 环境 ID、SHA-256 和运行设置。' :
+        '请填写流程名称、SQL 和输出目标，并检查 SQL 参数数组。');
       const saved = await request<PipelineRevision>(studioRoutes.registerPipeline, { workspacePath, ...validated.data });
       if (mounted.current) {
         setRegistered(saved);
@@ -95,6 +110,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
       if (startKey.current?.author !== authorizedBy) startKey.current = { author: authorizedBy, key: crypto.randomUUID() };
       const payload: StartRunInput = {
         pipelineId: registered.id, revision: registered.revision, authorizedBy, idempotencyKey: startKey.current.key,
+        executor: registered.python ? 'python' : undefined,
       };
       const run = await request<Run>(studioRoutes.startRun, { workspacePath, ...payload });
       if (mounted.current) navigate('runs', run.id);
@@ -136,12 +152,25 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
       {newerRevision && <Button className="wb-button" disabled={busy} onClick={() => navigate('pipelines', registered?.id)}>打开最新修订</Button>}
     </div>}
     <div className="wb-editor-grid">
-      <Panel title="转换 SQL" description="使用 data 访问固定输入版本。">
+      {executor === 'sql' ? <Panel title="转换 SQL" description="使用 data 访问固定输入版本。">
         <SqlEditor value={sql} label="转换 SQL" disabled={busy} onChange={setSql} />
         <ParameterField value={parameters} onChange={setParameters} disabled={busy} />
-      </Panel>
+      </Panel> : <Panel title="Python 环境" description="在 Windows 上通过 open-data python prepare 审阅并准备本地脚本，然后填入返回的环境信息。">
+        <div className="wb-body wb-fields">
+          <label className="wb-field">Python 环境 ID<Input value={environmentId} onValueChange={setEnvironmentId} maxLength={36} disabled={busy} /></label>
+          <label className="wb-field">脚本 SHA-256<Input value={scriptSha256} onValueChange={setScriptSha256} maxLength={64} disabled={busy} /></label>
+          <label className="wb-field">环境 SHA-256<Input value={environmentSha256} onValueChange={setEnvironmentSha256} maxLength={64} disabled={busy} /></label>
+          <label className="wb-field">超时（毫秒）<Input value={timeoutMs} onValueChange={setTimeoutMs} inputMode="numeric" disabled={busy} /></label>
+          <label className="wb-field">随机种子（可选）<Input value={seed} onValueChange={setSeed} inputMode="numeric" disabled={busy} /></label>
+        </div>
+      </Panel>}
       <Panel title="执行设置">
         <div className="wb-body wb-fields">
+          <label className="wb-field">执行器
+            <select value={executor} onChange={event => setExecutor(event.target.value === 'python' ? 'python' : 'sql')} disabled={busy}>
+              <option value="sql">SQL</option><option value="python">Python（本地 Windows）</option>
+            </select>
+          </label>
           <label className="wb-field">流程名称<Input value={name} onValueChange={setName} maxLength={255} disabled={busy} /></label>
           <DatasetSelect datasets={data.datasets} value={sourceId} onChange={setSourceId} label="输入版本" disabled={busy} />
           <label className="wb-field">输出类型
@@ -157,6 +186,11 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
           </label> : <label className="wb-field">派生数据集名称
             <Input value={targetName} onValueChange={setTargetName} maxLength={255} disabled={busy} />
           </label>}
+          <label className="wb-field">输出存储
+            <select value={outputStorage} onChange={event => setOutputStorage(event.target.value === 'ducklake' ? 'ducklake' : 'parquet')} disabled={busy}>
+              <option value="parquet">Parquet</option><option value="ducklake">DuckLake</option>
+            </select>
+          </label>
         </div>
       </Panel>
     </div>
@@ -182,12 +216,19 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
             ...(registered.output.storage ? [['存储', 'DuckLake'] as [string, string]] : []),
             ['质量规则', `${registered.contract.length} 条`],
           ]} />
+          {registered.python && <Facts facts={[
+            ['Python 环境 ID', <code>{registered.python.environmentId}</code>],
+            ['脚本 SHA-256', <code>{registered.python.scriptSha256}</code>],
+            ['环境 SHA-256', <code>{registered.python.environmentSha256}</code>],
+          ]} />}
           <p className="wb-help">运行开始时记录目标数据集的当前版本。通过质量检查后，候选结果等待人工批准。</p>
           <label className="wb-field">授权人<Input required maxLength={255} value={author} onValueChange={setAuthor} disabled={busy} /></label>
           <Feedback error={error} />
         </div>
         <footer className="wb-sheet-actions"><Button type="button" className="wb-button" onClick={closeAuthorize} disabled={busy}>取消</Button>
-          <Button type="submit" className="wb-button wb-primary" disabled={busy || !author.trim()}>{busy ? '正在授权…' : '确认并执行'}</Button></footer>
+          <Button type="submit" className="wb-button wb-primary" disabled={busy || !author.trim()}
+            data-agent-confirm={registered.python ? '以当前 Windows 用户身份执行已准备的本地 Python 脚本' : undefined}>
+            {busy ? '正在授权…' : '确认并执行'}</Button></footer>
       </form>
     </Sheet>}
   </>;

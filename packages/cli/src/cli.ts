@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { copyAsset } from '@data-governor/asset';
 import {
+  cancelPythonRun,
   createWorkspace,
   executeQuery,
   formatResourceLink,
@@ -16,14 +18,16 @@ import {
   importDataset,
   issueAgentToken,
   launchStudio,
+  preparePython,
   registerPipeline,
   runSavedQuery,
   startDaemon,
+  startPythonRun,
   statusDaemon,
   stopDaemon,
   submitFeedback,
 } from '@data-governor/client';
-import { AppError, datasetRefSchema, pipelineInputSchema, queryInputSchema } from '@data-governor/protocol';
+import { AppError, datasetRefSchema, pipelineInputSchema, preparePythonSchema, queryInputSchema } from '@data-governor/protocol';
 import { feedbackDraftSchema, piSessionIdSchema } from '@data-governor/protocol/feedback';
 
 const help = `Data Governor
@@ -37,6 +41,10 @@ const help = `Data Governor
   open-data dataset profile <datasetId>@<versionId> [--workspace <path>]
   open-data resource register <pipeline.json|directory> [--workspace <path>]
   open-data run status <runId> [--workspace <path>]
+  open-data python prepare <script.py> --python <python.exe> --script-sha256 <digest> --author <name>
+                           [--uv <uv.exe> --lock-sha256 <digest>] [--workspace <path>]
+  open-data python run <pipelineId> --revision <n> --author <name> [--idempotency-key <key>] [--workspace <path>]
+  open-data python cancel <runId> [--workspace <path>]
   open-data asset download <assetId> --out <new-directory> [--workspace <path>]
   open-data show <dataset|pipeline|query|run|asset>:<id> [--revision <n>] [--version <id>] [--workspace <path>]
   open-data agent token [--workspace <path>] [--pi-session <id>]
@@ -176,6 +184,8 @@ async function main(args: string[]): Promise<void> {
         limit: { type: 'string' }, offset: { type: 'string' }, out: { type: 'string' },
         revision: { type: 'string' }, version: { type: 'string' },
         'pi-session': { type: 'string' }, author: { type: 'string' }, anchor: { type: 'string' },
+        python: { type: 'string' }, uv: { type: 'string' }, 'script-sha256': { type: 'string' },
+        'lock-sha256': { type: 'string' }, 'idempotency-key': { type: 'string' },
       },
     });
     if (values.help || !positionals.length) {
@@ -194,6 +204,8 @@ async function main(args: string[]): Promise<void> {
       'query saved': ['workspace', 'revision', 'limit', 'offset'],
       'catalog list': ['workspace'], 'dataset profile': ['workspace'], 'resource register': ['workspace'],
       'run status': ['workspace'], 'asset download': ['workspace', 'out'],
+      'python prepare': ['workspace', 'python', 'uv', 'script-sha256', 'lock-sha256', 'author'],
+      'python run': ['workspace', 'revision', 'author', 'idempotency-key'], 'python cancel': ['workspace'],
       'studio open': ['workspace'], 'agent token': ['workspace', 'pi-session'], show: ['workspace', 'revision', 'version'],
       'feedback submit': ['workspace', 'pi-session', 'author', 'file', 'anchor', 'revision', 'version'],
       'daemon start': [], 'daemon status': [], 'daemon stop': [],
@@ -202,7 +214,8 @@ async function main(args: string[]): Promise<void> {
     for (const key of Object.keys(values)) {
       if (key !== 'json' && !allowed[name].includes(key)) usage(`--${key} is not supported by ${name}`);
     }
-    const takesPath = ['workspace create', 'dataset import', 'dataset profile', 'resource register', 'run status', 'query saved', 'asset download', 'feedback submit'];
+    const takesPath = ['workspace create', 'dataset import', 'dataset profile', 'resource register', 'run status', 'query saved', 'asset download', 'feedback submit',
+      'python prepare', 'python run', 'python cancel'];
     if (path !== undefined && !takesPath.includes(name)) {
       usage(`Unexpected positional argument for ${name}`);
     }
@@ -245,6 +258,27 @@ async function main(args: string[]): Promise<void> {
         break;
       case 'run status':
         writeResult(await getRun(workspacePath, required(path, 'Run ID')), json);
+        break;
+      case 'python prepare': {
+        const dependencies = values.uv !== undefined || values['lock-sha256'] !== undefined ? {
+          uvPath: resolve(required(values.uv, '--uv')), lockSha256: required(values['lock-sha256'], '--lock-sha256'),
+        } : undefined;
+        const input = preparePythonSchema.safeParse({
+          scriptPath: resolve(required(path, 'Python script')), interpreterPath: resolve(required(values.python, '--python')),
+          scriptSha256: required(values['script-sha256'], '--script-sha256'), preparedBy: required(values.author, '--author'), dependencies,
+        });
+        if (!input.success) usage('Provide valid Python preparation paths, SHA-256 digests and an author.');
+        writeResult(await preparePython(workspacePath, input.data), json);
+        break;
+      }
+      case 'python run':
+        writeResult(await startPythonRun(workspacePath, {
+          pipelineId: required(path, 'Pipeline ID'), revision: integerOption(required(values.revision, '--revision'), 'revision')!,
+          authorizedBy: required(values.author, '--author'), idempotencyKey: values['idempotency-key'] ?? randomUUID(),
+        }), json);
+        break;
+      case 'python cancel':
+        writeResult(await cancelPythonRun(workspacePath, required(path, 'Run ID')), json);
         break;
       case 'asset download': {
         const directory = resolve(required(values.out, '--out'));

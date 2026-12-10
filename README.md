@@ -101,6 +101,8 @@ pnpm test
 
 通过 `@data-governor/core` 登记 Pipeline 和 Query 修订，授权运行固定输入，查看验证报告，再批准提交。`@data-governor/asset` 将已提交版本、固定 Query、质量证据和用途声明封装在本地目录中。接收者导入后，可用本地数据版本和保存的规则重新核对结果。
 
+Windows x64 的 Pipeline 可使用经本地操作者准备的 Python 脚本。 [本地 Python 执行器](docs/python-executor.md)
+
 ```powershell
 pnpm verify:governance
 ```

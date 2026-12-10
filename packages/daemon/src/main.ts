@@ -1,6 +1,7 @@
 import { DuckLakeManagedTables, profileDataset, runQuery, transformDataset, verifyDataset } from '@data-governor/compute';
 import { Catalog } from '@data-governor/core';
 import { runtimeDirectory } from './discovery.ts';
+import { windowsPythonExecutor } from './python/executor.ts';
 import { runDaemon } from './runtime.ts';
 
 const shutdown = new AbortController();
@@ -12,7 +13,7 @@ if (process.platform === 'win32') process.on('SIGBREAK', terminate);
 try {
   const extensionPath = process.env.DG_DUCKLAKE_EXTENSION;
   await runDaemon(runtimeDirectory(), {
-    createCatalog: () => new Catalog({ profileDataset, runQuery, transformDataset, verifyDataset },
+    createCatalog: () => new Catalog({ profileDataset, runQuery, transformDataset, verifyDataset, python: windowsPythonExecutor() },
       extensionPath ? new DuckLakeManagedTables(extensionPath) : undefined),
     runQuery,
   }, shutdown);

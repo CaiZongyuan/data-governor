@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 
 from stdlib_workflow import SECRET
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'packages/daemon/src/python'))
 from windows_job import Job, SYNCHRONIZE, checked, close_handle, open_process, signalled
 
 SOURCE = Path(__file__).resolve().parent

@@ -138,20 +138,58 @@ const outputSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('new'), name, storage: z.literal('ducklake').optional() }),
 ]);
 const sqlInput = queryInputSchema.pick({ sql: true, parameters: true });
-export const pipelineInputSchema = sqlInput.extend({
+const sha256 = z.hash('sha256').transform(digest => digest.toLowerCase());
+export const pythonEnvironmentRefSchema = z.strictObject({
+  environmentId: id.transform(value => value.toLowerCase()), scriptSha256: sha256, environmentSha256: sha256,
+});
+const pythonPipelineSchema = pythonEnvironmentRefSchema.extend({
+  timeoutMs: z.number().int().min(100).max(600_000).default(60_000), seed: z.number().int().min(0).max(0xffffffff).optional(),
+});
+const pythonRuntimeSchema = z.strictObject({
+  ...pythonEnvironmentRefSchema.shape, pythonVersion: z.string().min(1).max(255), interpreterSha256: sha256,
+  lockSha256: sha256.optional(), uvVersion: z.string().min(1).max(255).optional(), uvSha256: sha256.optional(),
+  platform: z.literal('win32'), architecture: z.literal('x64'), preparedBy: name, preparedAt: z.iso.datetime(),
+});
+export const preparedPythonSchema = pythonRuntimeSchema;
+export const preparePythonSchema = z.strictObject({
+  scriptPath: path, scriptSha256: sha256, interpreterPath: path, preparedBy: name,
+  dependencies: z.strictObject({ uvPath: path, lockSha256: sha256 }).optional(),
+});
+export const pythonDiagnosticsSchema = z.strictObject({
+  exitCode: count, stdoutBytes: count, stderrBytes: count, outcome: z.enum(['exit', 'timeout', 'cancelled']),
+});
+export const pythonRoutes = {
+  prepare: `${apiPrefix}/python/prepare`, start: `${apiPrefix}/python/start`, cancel: `${apiPrefix}/python/cancel`,
+} as const;
+const pipelineBase = z.strictObject({
   id: id.optional(), expectedRevision: revision.optional(), name,
   input: datasetRefSchema, output: outputSchema, contract: contractSchema,
 });
-export const pipelineRevisionSchema = pipelineInputSchema.omit({ expectedRevision: true }).extend({
-  id, revision, sha256: z.hash('sha256'),
+const sqlPipeline = sqlInput.extend({ ...pipelineBase.shape, python: z.never().optional() });
+const pythonPipeline = pipelineBase.extend({ python: pythonPipelineSchema, sql: z.never().optional(), parameters: z.never().optional() });
+export const pipelineInputSchema = z.union([sqlPipeline, pythonPipeline]);
+export const registerPipelineSchema = z.union([
+  sqlPipeline.extend({ workspacePath: path }), pythonPipeline.extend({ workspacePath: path }),
+]);
+export const pipelineRevisionIdentitySchema = z.strictObject({ id, revision, sha256: z.hash('sha256') });
+export const pipelineRevisionSchema = z.union([
+  sqlPipeline.omit({ expectedRevision: true }).extend(pipelineRevisionIdentitySchema.shape),
+  pythonPipeline.omit({ expectedRevision: true }).extend(pipelineRevisionIdentitySchema.shape),
+]);
+export const startRunSchema = z.strictObject({
+  pipelineId: id, revision, authorizedBy: name, idempotencyKey: name, executor: z.literal('python').optional(),
 });
-export const startRunSchema = z.strictObject({ pipelineId: id, revision, authorizedBy: name, idempotencyKey: name });
 export const runSchema = z.strictObject({
   id, pipelineId: id, revision, input: datasetRefSchema, targetDatasetId: id,
   targetVersionId: id.nullable(), authorizedBy: name, createdAt: z.iso.datetime(),
   status: z.enum(['running', 'validating', 'awaiting_approval', 'succeeded', 'failed', 'cancelled', 'interrupted', 'conflicted']),
   report: qualityReportSchema.optional(), output: datasetVersionSchema.optional(),
   approvedBy: name.optional(), error: errorSchema.optional(),
+  python: z.strictObject({
+    ...pythonPipelineSchema.shape, pipelineSha256: sha256, inputSha256: sha256, inputBytes: count,
+    runtime: pythonRuntimeSchema.optional(), diagnostics: pythonDiagnosticsSchema.optional(),
+    candidate: z.strictObject({ sha256, bytes: count, rowCount: count }).optional(),
+  }).optional(),
 });
 export const saveQuerySchema = sqlInput.extend({
   id: id.optional(), expectedRevision: revision.optional(), name, dataset: datasetRefSchema,
@@ -177,6 +215,10 @@ export type QualityRule = z.infer<typeof qualityRuleSchema>;
 export type QualityReport = z.infer<typeof qualityReportSchema>;
 export type PipelineInput = z.input<typeof pipelineInputSchema>;
 export type PipelineRevision = z.infer<typeof pipelineRevisionSchema>;
+export type PythonEnvironmentRef = z.infer<typeof pythonEnvironmentRefSchema>;
+export type PreparedPython = z.infer<typeof preparedPythonSchema>;
+export type PreparePythonInput = z.infer<typeof preparePythonSchema>;
+export type PythonDiagnostics = z.infer<typeof pythonDiagnosticsSchema>;
 export type StartRunInput = z.infer<typeof startRunSchema>;
 export type Run = z.infer<typeof runSchema>;
 export type SaveQueryInput = z.input<typeof saveQuerySchema>;

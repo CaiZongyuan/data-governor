@@ -219,6 +219,7 @@ export class WorkspaceSession {
       for (const row of db.prepare('SELECT version_id FROM import_intents').all()) {
         await session.#settleImport(datasetVersionSchema.shape.id.parse(row.version_id));
       }
+      await storage.recoverPythonScratch();
       await session.runs.recover();
       return session;
     } catch (error) {
@@ -233,6 +234,10 @@ export class WorkspaceSession {
 
   get workspace(): Workspace {
     return { ...this.#workspace };
+  }
+
+  datasetVersionMetadata(ref: DatasetRef): DatasetVersion {
+    return this.#datasetVersion(ref);
   }
 
   attachPiSession(sessionId: string): PiSession {

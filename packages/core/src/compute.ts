@@ -1,6 +1,7 @@
 import { AppError } from '@data-governor/protocol';
 import type {
-  DatasetProfile, DuckLakeBacking, DuckLakeCommit, Parameter, QualityReport, QualityRule, QueryInput, QueryResult, Workspace,
+  DatasetProfile, DuckLakeBacking, DuckLakeCommit, Parameter, PreparedPython, PreparePythonInput,
+  QualityReport, QualityRule, QueryInput, QueryResult, Run, Workspace,
 } from '@data-governor/protocol';
 
 export interface ManagedTables {
@@ -9,7 +10,21 @@ export interface ManagedTables {
   reconcile(workspace: Workspace, intent: DuckLakeCommit, candidatePath: string, snapshotPath: string): Promise<DuckLakeBacking | null>;
 }
 
+export interface PythonExecutor {
+  prepare(workspace: Workspace, input: PreparePythonInput, signal: AbortSignal): Promise<PreparedPython>;
+  execute(input: {
+    workspace: Workspace;
+    runId: string;
+    provenance: NonNullable<Run['python']>;
+    filePath: string;
+    outputPath: string;
+    signal: AbortSignal;
+    record(evidence: Partial<Pick<NonNullable<Run['python']>, 'runtime' | 'diagnostics' | 'candidate'>>): void;
+  }): Promise<void>;
+}
+
 export interface CatalogCompute {
+  python?: PythonExecutor;
   transformDataset?(input: {
     filePath: string;
     outputPath: string;

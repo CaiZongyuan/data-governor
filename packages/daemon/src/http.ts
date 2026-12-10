@@ -12,10 +12,12 @@ import {
   errorSchema,
   healthSchema,
   importInputSchema,
-  pipelineInputSchema,
-  pipelineRevisionSchema,
+  pipelineRevisionIdentitySchema,
+  preparePythonSchema,
+  pythonRoutes,
   queryInputSchema,
   queryResultSchema,
+  registerPipelineSchema,
   routes,
   runSchema,
   savedQuerySchema,
@@ -44,7 +46,7 @@ type MaybePromise<T> = T | Promise<T>;
 
 export type CatalogAccess = Pick<Catalog,
   'createWorkspace' | 'getWorkspace' | 'listContents' | 'importDataset' | 'resolveDatasetVersion' | 'profileDataset' |
-  'registerPipeline' | 'getPipeline' | 'startRun' | 'getRun' | 'cancelRun' | 'approveRun' |
+  'registerPipeline' | 'getPipeline' | 'startRun' | 'getRun' | 'cancelRun' | 'approveRun' | 'preparePython' |
   'saveQuery' | 'getSavedQuery' | 'runSavedQuery' | 'getAssetExportSource' | 'recordAssetRelease' |
   'getAssetRelease' | 'importAssetVersion' | 'verifyImportedAsset' | 'close' |
   'listDashboards' | 'getDashboard' | 'saveDashboard' |
@@ -215,18 +217,33 @@ export function createApp(options: {
     return c.json(await catalog.profileDataset(workspacePath, datasetId, versionId));
   });
   app.post(studioRoutes.registerPipeline, async c => {
-    const { workspacePath, ...input } = await readWorkspace(c, pipelineInputSchema.extend(workspaceRequest.shape));
+    const { workspacePath, ...input } = await readWorkspace(c, registerPipelineSchema);
     return c.json(await catalog.registerPipeline(workspacePath, input), 201);
   });
   app.post(studioRoutes.getPipeline, async c => {
     const { workspacePath, pipelineId, revision } = await readWorkspace(c, workspaceRequest.extend({
-      pipelineId: pipelineRevisionSchema.shape.id, revision: pipelineRevisionSchema.shape.revision.optional(),
+      pipelineId: pipelineRevisionIdentitySchema.shape.id, revision: pipelineRevisionIdentitySchema.shape.revision.optional(),
     }));
     return c.json(await catalog.getPipeline(workspacePath, pipelineId, revision));
   });
   app.post(studioRoutes.startRun, async c => {
     const { workspacePath, ...input } = await readWorkspace(c, startRunSchema.extend(workspaceRequest.shape));
     return c.json(await catalog.startRun(workspacePath, input), 202);
+  });
+  app.post(pythonRoutes.prepare, async c => {
+    const { workspacePath, ...input } = await readWorkspace(c, preparePythonSchema.extend(workspaceRequest.shape));
+    return c.json(await catalog.preparePython(workspacePath, input, shutdown.signal), 201);
+  });
+  app.post(pythonRoutes.start, async c => {
+    const { workspacePath, ...input } = await readWorkspace(c, startRunSchema.omit({ executor: true }).extend(workspaceRequest.shape));
+    return c.json(await catalog.startRun(workspacePath, { ...input, executor: 'python' }), 202);
+  });
+  app.post(pythonRoutes.cancel, async c => {
+    const { workspacePath, runId } = await readWorkspace(c, runRequest);
+    if (!(await catalog.getRun(workspacePath, runId)).python) {
+      throw new AppError('PYTHON_RUN_REQUIRED', 'This command requires a Python Run.', 422);
+    }
+    return c.json(await catalog.cancelRun(workspacePath, runId));
   });
   app.post(studioRoutes.getRun, async c => {
     const { workspacePath, runId } = await readWorkspace(c, runRequest);

@@ -13,6 +13,8 @@ import {
   importInputSchema,
   datasetRefSchema,
   pipelineRevisionSchema,
+  preparedPythonSchema,
+  pythonRoutes,
   profileSchema,
   queryInputSchema,
   queryResultSchema,
@@ -22,7 +24,7 @@ import {
   workspaceInputSchema,
   workspaceSchema,
 } from '@data-governor/protocol';
-import type { DatasetRef, DatasetVersion, Health, ImportInput, PipelineInput, QueryInput, QueryResult, Workspace } from '@data-governor/protocol';
+import type { DatasetRef, DatasetVersion, Health, ImportInput, PipelineInput, PreparePythonInput, QueryInput, QueryResult, StartRunInput, Workspace } from '@data-governor/protocol';
 import { feedbackDraftSchema, feedbackInboxSchema, feedbackReadSchema, feedbackRoutes, feedbackSchema, piSessionInputSchema, piSessionSchema } from '@data-governor/protocol/feedback';
 import type { FeedbackDraft } from '@data-governor/protocol/feedback';
 import { exactResourceSchema } from '@data-governor/protocol/resource';
@@ -218,8 +220,8 @@ export async function stopDaemon(): Promise<boolean> {
   throw new AppError('DAEMON_STOP_TIMEOUT', 'The daemon did not finish shutting down in time.', 504, true);
 }
 
-async function post<T>(path: string, input: unknown, schema: Schema<T>): Promise<T> {
-  const { body } = await request(await getEndpoint(), 'POST', path, operationTimeout, input);
+async function post<T>(path: string, input: unknown, schema: Schema<T>, timeout = operationTimeout): Promise<T> {
+  const { body } = await request(await getEndpoint(), 'POST', path, timeout, input);
   return parseReply(schema, body);
 }
 
@@ -278,6 +280,21 @@ export function getPipeline(workspacePath: string, pipelineId: string, revision?
 
 export function getRun(workspacePath: string, runId: string) {
   return post(studioRoutes.getRun, { workspacePath: resolve(workspacePath), runId }, runSchema);
+}
+
+export function preparePython(workspacePath: string, input: PreparePythonInput) {
+  operatorOnly();
+  return post(pythonRoutes.prepare, { workspacePath: resolve(workspacePath), ...input }, preparedPythonSchema, 300_000);
+}
+
+export function startPythonRun(workspacePath: string, input: Omit<StartRunInput, 'executor'>) {
+  operatorOnly();
+  return post(pythonRoutes.start, { workspacePath: resolve(workspacePath), ...input }, runSchema);
+}
+
+export function cancelPythonRun(workspacePath: string, runId: string) {
+  operatorOnly();
+  return post(pythonRoutes.cancel, { workspacePath: resolve(workspacePath), runId }, runSchema);
 }
 
 export function getSavedQuery(workspacePath: string, queryId: string, revision?: number) {

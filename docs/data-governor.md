@@ -314,6 +314,8 @@ queued -> running -> validating -> awaiting_approval -> committing -> succeeded
 
 Python 是可选产品能力：Studio Pipeline Editor 和 CLI 可选择 Python；Core 仅依赖 Executor 契约。uv 按需发现或配置，脚本支持 PEP 723 和锁文件；记录 Python/uv 版本、依赖锁、脚本 digest、输入输出与随机种子（适用时）。每个 run 独立目录、明确输入只读文件、输出目录；大数据以 Parquet 交接，禁止通过 stdout 返回完整表。Python 输出先校验，再纳入版本提交。stdout/stderr 有界、脱敏；超时和进程树取消；默认禁止未经批准的依赖安装。uv 是依赖隔离而非安全沙箱，首期仅可信本地、显式审批，远程执行待真正 OS/容器隔离实现。
 
+Windows x64 的操作步骤、脚本交接格式和验收命令见 [本地 Python 执行器](python-executor.md)。
+
 ## 9. Daemon、Client 与 API
 
 ### 9.1 服务生命周期

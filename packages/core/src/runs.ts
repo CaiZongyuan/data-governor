@@ -8,7 +8,7 @@ import type { CatalogCompute, ManagedTables } from './compute.ts';
 import { transaction } from './database.ts';
 import type { WorkspaceSession } from './workspace.ts';
 
-type RunCatalog = Pick<WorkspaceSession, 'workspace' | 'getPipeline' | 'currentVersion' | 'resolveDatasetVersion' | 'insertDatasetVersion'>;
+type RunCatalog = Pick<WorkspaceSession, 'workspace' | 'getPipeline' | 'currentVersion' | 'datasetVersionMetadata' | 'resolveDatasetVersion' | 'insertDatasetVersion'>;
 type ApprovalIntent = DuckLakeCommit & { candidateBytes: number; approvedBy: string };
 type Fingerprint = Pick<DatasetVersion, 'sha256' | 'bytes'>;
 
@@ -46,6 +46,7 @@ export class RunStore {
   readonly #catalog: RunCatalog;
   readonly #tables?: ManagedTables;
   readonly #executions = new Map<string, AbortController>();
+  readonly #pythonTasks = new Map<string, Promise<void>>();
   readonly #approvals = new Map<string, Promise<Run>>();
   #approvalTail = Promise.resolve();
 
@@ -60,14 +61,19 @@ export class RunStore {
     const existing = this.#db.prepare('SELECT snapshot FROM runs WHERE idempotency_key = ?').get(input.idempotencyKey);
     if (existing) {
       const run = runSchema.parse(JSON.parse(String(existing.snapshot)));
-      if (run.pipelineId !== input.pipelineId || run.revision !== input.revision || run.authorizedBy !== input.authorizedBy) {
+      if (run.pipelineId !== input.pipelineId || run.revision !== input.revision || run.authorizedBy !== input.authorizedBy ||
+          Boolean(run.python) !== (input.executor === 'python')) {
         throw new AppError('IDEMPOTENCY_CONFLICT', 'The idempotency key already identifies a different Run request.', 409);
       }
       return { run };
     }
 
-    if (!compute.transformDataset || !compute.verifyDataset) throw computeUnavailable();
     const { pipeline, derivedDatasetId } = this.#catalog.getPipeline(input.pipelineId, input.revision);
+    if (Boolean(pipeline.python) !== (input.executor === 'python')) {
+      throw new AppError('EXECUTOR_AUTHORIZATION_REQUIRED', 'Explicit Python authorization must match the registered Pipeline executor.', 422);
+    }
+    if (!compute.verifyDataset || (!pipeline.python && !compute.transformDataset)) throw computeUnavailable();
+    if (pipeline.python && !compute.python) throw new AppError('PYTHON_UNAVAILABLE', 'Python execution requires a Windows x64 Daemon.', 503);
     if (pipeline.output.storage === 'ducklake') this.#managedTables();
     const targetDatasetId = pipeline.output.kind === 'existing' ? pipeline.output.datasetId : derivedDatasetId;
     if (!targetDatasetId) throw new Error('A derived Dataset identity is missing.');
@@ -78,6 +84,10 @@ export class RunStore {
       targetDatasetId, targetVersionId: head?.id ?? null,
       authorizedBy: input.authorizedBy, createdAt: new Date().toISOString(), status: 'running',
     };
+    if (pipeline.python) {
+      const version = this.#catalog.datasetVersionMetadata(pipeline.input);
+      run.python = { ...pipeline.python, pipelineSha256: pipeline.sha256, inputSha256: version.sha256, inputBytes: version.bytes };
+    }
     const candidateId = randomUUID();
     this.#db.prepare(`
       INSERT INTO runs (id, pipeline_id, revision, idempotency_key, snapshot, candidate_id) VALUES (?, ?, ?, ?, ?, ?)
@@ -86,9 +96,12 @@ export class RunStore {
     const controller = new AbortController();
     this.#executions.set(run.id, controller);
     const signal = AbortSignal.any([controller.signal, shutdown]);
-    const task = this.#execute(structuredClone(run), pipeline, candidateId, {
-      transformDataset: compute.transformDataset.bind(compute), verifyDataset: compute.verifyDataset.bind(compute),
-    }, signal);
+    const task = this.#execute(structuredClone(run), pipeline, candidateId, compute, signal);
+    if (pipeline.python) {
+      this.#pythonTasks.set(run.id, task);
+      const remove = () => this.#pythonTasks.delete(run.id);
+      void task.then(remove, remove);
+    }
     return { run, task };
   }
 
@@ -108,7 +121,10 @@ export class RunStore {
 
   async cancel(id: string): Promise<Run> {
     const run = this.get(id);
-    if (run.status === 'cancelled') return run;
+    if (run.status === 'cancelled') {
+      await this.#pythonTasks.get(id);
+      return this.get(id);
+    }
     if (this.#approvals.has(id) || this.#pendingIntent()?.runId === id ||
         !['running', 'validating', 'awaiting_approval'].includes(run.status)) {
       throw new AppError('RUN_NOT_CANCELLABLE', 'The Run cannot be cancelled in its current state.', 409);
@@ -118,7 +134,8 @@ export class RunStore {
     const execution = this.#executions.get(id);
     if (execution) execution.abort();
     else await this.#settleCandidate(cancelled, String(this.#row(id).candidate_id)).catch(() => {});
-    return cancelled;
+    await this.#pythonTasks.get(id);
+    return this.get(id);
   }
 
   async approve(id: string, approvedBy: string): Promise<Run> {
@@ -152,20 +169,36 @@ export class RunStore {
   }
 
   async #execute(initial: Run, pipeline: PipelineRevision, candidateId: string,
-    compute: Required<Pick<CatalogCompute, 'transformDataset' | 'verifyDataset'>>, signal: AbortSignal): Promise<void> {
+    compute: CatalogCompute, signal: AbortSignal): Promise<void> {
     let run = initial;
     try {
       signal.throwIfAborted();
       const { filePath } = await this.#catalog.resolveDatasetVersion(run.input.datasetId, run.input.versionId);
       signal.throwIfAborted();
       const outputPath = this.#storage.stagedParquetPath(candidateId);
-      await compute.transformDataset({ filePath, outputPath, sql: pipeline.sql, parameters: pipeline.parameters, signal });
+      if (run.python) {
+        const provenance = run.python;
+        await compute.python!.execute({
+          workspace: this.#catalog.workspace, runId: run.id, filePath, outputPath, provenance, signal,
+          record: evidence => {
+            const current = this.get(run.id);
+            run = { ...current, python: { ...current.python!, ...evidence } };
+            this.#save(run);
+          },
+        });
+      } else {
+        await compute.transformDataset!({ filePath, outputPath, sql: pipeline.sql!, parameters: pipeline.parameters!, signal });
+      }
       signal.throwIfAborted();
       run = { ...run, status: 'validating' };
       this.#save(run);
       const fingerprint = await this.#storage.fingerprintStagedParquet(candidateId, signal);
       signal.throwIfAborted();
-      const report = validateReport(await compute.verifyDataset({ filePath: outputPath, contract: pipeline.contract, signal }), pipeline.contract);
+      const report = validateReport(await compute.verifyDataset!({ filePath: outputPath, contract: pipeline.contract, signal }), pipeline.contract);
+      const candidate = run.python?.candidate;
+      if (run.python && (!candidate || candidate.sha256 !== fingerprint.sha256 || candidate.bytes !== fingerprint.bytes || candidate.rowCount !== report.rowCount)) {
+        throw new AppError('PYTHON_CANDIDATE_MISMATCH', 'The Python manifest disagrees with the independently verified Parquet candidate.', 422);
+      }
       signal.throwIfAborted();
       if (report.passed) {
         run = { ...run, report, status: 'awaiting_approval' };

@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, realpath, stat } from 'node:fs/promises';
 import { parse, resolve } from 'node:path';
 import {
-  AppError, assetManifestSchema, datasetVersionSchema, importInputSchema, pipelineInputSchema, pipelineRevisionSchema,
+  AppError, assetManifestSchema, datasetVersionSchema, importInputSchema, pipelineInputSchema, pipelineRevisionIdentitySchema, preparePythonSchema,
   profileSchema, qualityReportSchema, queryInputSchema, queryResultSchema, runSchema, savedQuerySchema, saveQuerySchema,
   startRunSchema, workspaceInputSchema,
 } from '@data-governor/protocol';
@@ -11,7 +11,7 @@ import { feedbackDraftSchema, feedbackReadSchema, piSessionIdSchema } from '@dat
 import type { FeedbackDraft } from '@data-governor/protocol/feedback';
 import type {
   AssetExportSource, AssetManifest, DatasetProfile, DatasetRef, DatasetVersion, ImportedAsset, ImportInput, PipelineInput,
-  PipelineRevision, QualityReport, QueryInput, QueryResult, Run, SavedQuery, SaveQueryInput, StartRunInput, Workspace,
+  PipelineRevision, PreparePythonInput, QualityReport, QueryInput, QueryResult, Run, SavedQuery, SaveQueryInput, StartRunInput, Workspace,
 } from '@data-governor/protocol';
 import { savedDashboardSchema, saveDashboardSchema } from '@data-governor/protocol/dashboard';
 import type { SavedDashboard, SaveDashboardInput } from '@data-governor/protocol/dashboard';
@@ -21,7 +21,7 @@ import { computeUnavailable } from './compute.ts';
 import type { CatalogCompute, ManagedTables } from './compute.ts';
 import { WorkspaceSession } from './workspace.ts';
 
-export type { CatalogCompute } from './compute.ts';
+export type { CatalogCompute, PythonExecutor } from './compute.ts';
 
 const queryPagination = queryInputSchema.pick({ limit: true, offset: true });
 
@@ -132,9 +132,17 @@ export class Catalog {
   }
 
   async getPipeline(workspacePath: string, pipelineId: string, revision?: number): Promise<PipelineRevision> {
-    const id = validate(pipelineRevisionSchema.shape.id.safeParse(pipelineId), 'The Pipeline ID must be a UUID.');
-    const selected = validate(pipelineRevisionSchema.shape.revision.optional().safeParse(revision), 'Invalid Pipeline revision.');
+    const id = validate(pipelineRevisionIdentitySchema.shape.id.safeParse(pipelineId), 'The Pipeline ID must be a UUID.');
+    const selected = validate(pipelineRevisionIdentitySchema.shape.revision.optional().safeParse(revision), 'Invalid Pipeline revision.');
     return this.#withWorkspace(workspacePath, false, session => session.getPipeline(id.toLowerCase(), selected).pipeline);
+  }
+
+  async preparePython(workspacePath: string, input: PreparePythonInput, shutdown: AbortSignal) {
+    const data = validate(preparePythonSchema.safeParse(input), 'Invalid Python preparation request.');
+    const executor = this.#compute.python;
+    if (!executor) throw new AppError('PYTHON_UNAVAILABLE', 'Python execution requires a Windows x64 Daemon.', 503);
+    return this.#withWorkspace(workspacePath, false, session =>
+      executor.prepare(session.workspace, data, AbortSignal.any([shutdown, this.#shutdown.signal])));
   }
 
   async startRun(workspacePath: string, input: StartRunInput): Promise<Run> {
