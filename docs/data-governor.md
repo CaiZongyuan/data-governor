@@ -62,7 +62,7 @@ Dashboard 在试用版之后的里程碑交付。Electron、HTTP、S3、只读 P
 | Integrations（后续） | CLI 安装提示、MCP 配置、插件状态             | 已连接、未连接          |
 
 
-试用版使用 shadcn/ui 分页表和 CodeMirror SQL 编辑器。Dashboard 在 P4 支持手动选择数据源、图表类型、字段、聚合、筛选和布局，并提供 Spec 编辑器。Mosaic 组件由 React 适配器管理订阅、请求和 DOM 的生命周期。UI SDK 按可复用的交互行为引入，shadcn/ui 采用单一 primitives 实现。
+试用版使用以 UI SDK 为组件底座的 shadcn/ui，以及 CodeMirror SQL 编辑器。Studio 的 shadcn 配置为 `ui-sdk-nova`，初始化使用 `pnpm dlx shadcn@latest init --base ui-sdk --preset nova --template vite --name studio --no-monorepo -y`。对话框、标签页与目录树使用 UI SDK React 的键盘和焦点行为，组件外观由 Warm Clay 主题定义。Dashboard 在 P4 支持手动选择数据源、图表类型、字段、聚合、筛选和布局，并提供 Spec 编辑器。Mosaic 组件由 React 适配器管理订阅、请求和 DOM 的生命周期。
 
 ### 2.3 关键用户流程
 
@@ -131,7 +131,7 @@ Daemon 默认只监听 127.0.0.1（或受保护的本地 IPC）；随机端口�
 | Hono                            | Daemon        | HTTP API，Node adapter 按官方用法选定                                               |
 | React / Vite / Tailwind         | Studio        | 单一前端构建                                                                      |
 | shadcn/ui                       | Studio        | 表单、导航、对话框、分页表和基础交互                                                |
-| UI SDK (ui-sdk.dev)             | 按需验证       | 复用复杂交互行为前验证包名、API 和与 shadcn/ui 的组合                                 |
+| UI SDK (ui-sdk.dev)             | Studio        | `@ui-sdk/react` 与 `@ui-sdk/core` 提供 shadcn/ui 组件及目录树的交互行为                  |
 | TanStack Router / Query         | Studio        | 路由和请求缓存，不承担数据分析                                                             |
 | Mosaic                          | 拟议分析框架，Dashboard 开发前验证 | 表格、图形、Coordinator、Spec                                                 |
 | apache-arrow                    | Mosaic 适配需要时  | Arrow IPC 数据交换；确认 Neo 输出方案，禁止宣称零拷贝                                          |
@@ -479,7 +479,7 @@ Open Artifacts 为 Codex 提供 stdio MCP 桥，将工具请求转给本地 Daem
 | P2-05 | 保存 Query | SQL、参数 Schema、固定输入、保存和重跑 | P2-02、P2-04 | 重跑仍读取原数据版本 |
 | P2-06 | Asset | 本地包、Manifest、来源与许可、规则及报告、Query、身份映射和幂等导入 | P2-03、P2-04、P2-05 | 第二 Workspace 可重跑 Query 与包内质量检查，重复导入复用原引用 |
 | P3-01 | Daemon/Client 试用接口 | 扩展 Profiling、治理、保存查询、Asset、SSE、重连和凭据权限 | P1-07、P2-01、P2-06 | Studio 可分别授权执行、批准提交和批准导出。Agent 可下载已批准的 Asset，越权请求返回 `403` |
-| P3-02 | Studio Shell | React、shadcn/ui、路由、Workspace 导航与样式变量 | P1-07 | Windows 本地浏览器可访问，键盘可完成资源导航 |
+| P3-02 | Studio Shell | React、shadcn/ui（`--base ui-sdk`）、路由、Workspace 导航与样式变量 | P1-07 | Windows 本地浏览器可访问，键盘可完成资源导航 |
 | P3-03 | Dataset/Sources | 本地导入、目录、预览、Profile、版本 | P3-01、P3-02 | 在 Studio 中操作真实本地数据 |
 | P3-04 | Pipeline、Run 与 Query | CodeMirror、定义登记、运行、质量报告、候选审批、固定版本查询与分页 | P3-01、P3-02 | 用户通过 Studio 完成执行和提交，重跑保存的 Query |
 | P3-05 | Asset Studio | 查看来源与证据、批准导出、导入与复核 | P3-01、P3-02 | 用户批准导出后，接收者可在独立 Workspace 复核结果 |

@@ -1,3 +1,5 @@
+import { Button } from '@ui-sdk/react/button';
+import { Input } from '@ui-sdk/react/input';
 import { useRef, useState } from 'react';
 import { contractSchema, pipelineInputSchema } from '@data-governor/protocol';
 import type { PipelineRevision, Run, StartRunInput } from '@data-governor/protocol';
@@ -19,7 +21,7 @@ export function PipelinesPage(props: WorkbenchProps) {
   };
 
   return pipelineId && !pipeline.value ? <>
-    <Heading title="治理流程" actions={<button className="wb-button" onClick={openDraft}>新建流程</button>} />
+    <Heading title="治理流程" actions={<Button className="wb-button" onClick={openDraft}>新建流程</Button>} />
     <Loading error={pipeline.error} retry={pipeline.retry} />
   </> : <PipelineEditor key={draftKey} {...props} initial={pipeline.value} openDraft={openDraft} />;
 }
@@ -113,8 +115,8 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
 
   return <>
     <Heading title={registered?.name ?? '治理流程'} description={`Pipeline · ${revisionLabel}`} actions={<>
-      <button className="wb-button" onClick={register} disabled={busy || !dirty}>登记修订</button>
-      <button className="wb-button wb-primary" onClick={openAuthorize} disabled={!registered || dirty || busy}>授权执行</button>
+      <Button className="wb-button" onClick={register} disabled={busy || !dirty}>登记修订</Button>
+      <Button className="wb-button wb-primary" onClick={openAuthorize} disabled={!registered || dirty || busy}>授权执行</Button>
     </>} />
     <Feedback error={authorizing ? undefined : error} status={status} />
     {(data.pipelines.length > 0 || registered) && <div className="wb-toolbar">
@@ -129,8 +131,8 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
           {data.pipelines.map(item => <option key={`${item.id}:${item.revision}`} value={`${item.id}:${item.revision}`}>{item.name} · r{item.revision}</option>)}
         </select>
       </label>}
-      {registered && <button className="wb-button" disabled={busy} onClick={openDraft}>新建流程</button>}
-      {newerRevision && <button className="wb-button" disabled={busy} onClick={() => navigate('pipelines', registered?.id)}>打开最新修订</button>}
+      {registered && <Button className="wb-button" disabled={busy} onClick={openDraft}>新建流程</Button>}
+      {newerRevision && <Button className="wb-button" disabled={busy} onClick={() => navigate('pipelines', registered?.id)}>打开最新修订</Button>}
     </div>}
     <div className="wb-editor-grid">
       <Panel title="转换 SQL" description="使用 data 访问固定输入版本。">
@@ -139,7 +141,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
       </Panel>
       <Panel title="执行设置">
         <div className="wb-body wb-fields">
-          <label className="wb-field">流程名称<input value={name} onChange={event => setName(event.target.value)} maxLength={255} disabled={busy} /></label>
+          <label className="wb-field">流程名称<Input value={name} onValueChange={setName} maxLength={255} disabled={busy} /></label>
           <DatasetSelect datasets={data.datasets} value={sourceId} onChange={setSourceId} label="输入版本" disabled={busy} />
           <label className="wb-field">输出类型
             <select value={kind} onChange={event => setKind(event.target.value === 'new' ? 'new' : 'existing')} disabled={busy}>
@@ -152,7 +154,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
               {Array.from(latestTargets.values(), dataset => <option key={dataset.datasetId} value={dataset.datasetId}>{datasetLabel(dataset)}</option>)}
             </select>
           </label> : <label className="wb-field">派生数据集名称
-            <input value={targetName} onChange={event => setTargetName(event.target.value)} maxLength={255} disabled={busy} />
+            <Input value={targetName} onValueChange={setTargetName} maxLength={255} disabled={busy} />
           </label>}
         </div>
       </Panel>
@@ -179,11 +181,11 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
             ['质量规则', `${registered.contract.length} 条`],
           ]} />
           <p className="wb-help">运行开始时记录目标数据集的当前版本。通过质量检查后，候选结果等待人工批准。</p>
-          <label className="wb-field">授权人<input autoFocus required maxLength={255} value={author} onChange={event => setAuthor(event.target.value)} disabled={busy} /></label>
+          <label className="wb-field">授权人<Input required maxLength={255} value={author} onValueChange={setAuthor} disabled={busy} /></label>
           <Feedback error={error} />
         </div>
-        <footer className="wb-sheet-actions"><button type="button" className="wb-button" onClick={closeAuthorize} disabled={busy}>取消</button>
-          <button className="wb-button wb-primary" disabled={busy || !author.trim()}>{busy ? '正在授权…' : '确认并执行'}</button></footer>
+        <footer className="wb-sheet-actions"><Button type="button" className="wb-button" onClick={closeAuthorize} disabled={busy}>取消</Button>
+          <Button type="submit" className="wb-button wb-primary" disabled={busy || !author.trim()}>{busy ? '正在授权…' : '确认并执行'}</Button></footer>
       </form>
     </Sheet>}
   </>;

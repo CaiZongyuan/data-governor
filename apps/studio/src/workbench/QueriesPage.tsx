@@ -1,3 +1,5 @@
+import { Button } from '@ui-sdk/react/button';
+import { Input } from '@ui-sdk/react/input';
 import { useState } from 'react';
 import { queryInputSchema, saveQuerySchema } from '@data-governor/protocol';
 import type { DatasetRef, Parameter, QueryResult, SavedQuery } from '@data-governor/protocol';
@@ -24,7 +26,7 @@ export function QueriesPage(props: WorkbenchProps) {
   };
 
   return queryId && !query.value ? <>
-    <Heading title="SQL 编辑器" actions={<button className="wb-button" onClick={openDraft}>新建查询</button>} />
+    <Heading title="SQL 编辑器" actions={<Button className="wb-button" onClick={openDraft}>新建查询</Button>} />
     <Loading error={query.error} retry={query.retry} />
   </> : <QueryEditor key={draftKey} {...props} initial={query.value} openDraft={openDraft} />;
 }
@@ -100,8 +102,8 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
 
   return <>
     <Heading title={saved?.name ?? 'SQL 编辑器'} description={datasetDescription} actions={<>
-      <button className="wb-button" disabled={busy || !dirty} onClick={save}>保存查询</button>
-      <button className="wb-button wb-primary" disabled={busy || !dataset} onClick={run}>运行查询</button>
+      <Button className="wb-button" disabled={busy || !dirty} onClick={save}>保存查询</Button>
+      <Button className="wb-button wb-primary" disabled={busy || !dataset} onClick={run}>运行查询</Button>
     </>} />
     <Feedback error={error} status={busy ? '正在处理…' : status} />
     {(data.queries.length > 0 || saved) && <div className="wb-toolbar">
@@ -118,14 +120,14 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
           </option>)}
         </select>
       </label>}
-      {saved && <button className="wb-button" disabled={busy} onClick={openDraft}>新建查询</button>}
-      {newerRevision && <button className="wb-button" disabled={busy} onClick={() => navigate('queries', saved?.id)}>打开最新修订</button>}
-      {saved && !dirty && <button className="wb-button" disabled={busy} onClick={() => navigate('assets', saved.id, undefined, saved.revision)}>从此查询导出</button>}
+      {saved && <Button className="wb-button" disabled={busy} onClick={openDraft}>新建查询</Button>}
+      {newerRevision && <Button className="wb-button" disabled={busy} onClick={() => navigate('queries', saved?.id)}>打开最新修订</Button>}
+      {saved && !dirty && <Button className="wb-button" disabled={busy} onClick={() => navigate('assets', saved.id, undefined, saved.revision)}>从此查询导出</Button>}
     </div>}
     <Panel title="SQL 编辑器" description="在 SQL 中使用 data 访问所选数据版本。"
       actions={<Badge tone={dirty ? undefined : 'good'}>{dirty ? '查询草稿' : `已保存 r${saved?.revision}`}</Badge>}>
       <div className="wb-body wb-query-fields">
-        <label className="wb-field">查询名称<input value={name} onChange={event => setName(event.target.value)} maxLength={255} disabled={busy} /></label>
+        <label className="wb-field">查询名称<Input value={name} onValueChange={setName} maxLength={255} disabled={busy} /></label>
         <DatasetSelect datasets={data.datasets} label="数据版本" value={selected} onChange={id => changePlan(setSelected, id)} disabled={busy} />
       </div>
       <SqlEditor value={sql} label="查询 SQL" disabled={busy} onChange={value => changePlan(setSql, value)} />
@@ -138,12 +140,12 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
         <footer className="wb-pagination">
           <span role="status">{result.rows.length ? `第 ${result.offset + 1}–${result.offset + result.rows.length} 行` : `本页 0 行`}</span>
           <div className="wb-actions">
-            <button className="wb-button" disabled={busy || !result.offset} onClick={() => {
+            <Button className="wb-button" disabled={busy || !result.offset} onClick={() => {
               if (execution) void act(() => executePage(execution.plan, Math.max(0, result.offset - result.limit)));
-            }}>上一页</button>
-            <button className="wb-button" disabled={busy || !result.hasMore} onClick={() => {
+            }}>上一页</Button>
+            <Button className="wb-button" disabled={busy || !result.hasMore} onClick={() => {
               if (execution) void act(() => executePage(execution.plan, result.offset + result.limit));
-            }}>下一页</button>
+            }}>下一页</Button>
           </div>
         </footer>
       </> : <div className="wb-empty">运行 SQL 后查看结果。</div>}

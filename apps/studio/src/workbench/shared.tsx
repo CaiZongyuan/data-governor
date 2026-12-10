@@ -1,5 +1,7 @@
+import { Button } from '@ui-sdk/react/button';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog';
 import { queryInputSchema } from '@data-governor/protocol';
 import type { DatasetRef, DatasetVersion, Parameter, QualityReport, QueryResult, Run } from '@data-governor/protocol';
 import { request } from '../api.ts';
@@ -75,22 +77,13 @@ export function Panel({ title, description, actions, children }: {
 }
 
 export function Sheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-
-  return <dialog className="wb-sheet" ref={ref} aria-labelledby={titleId} onCancel={event => {
-    event.preventDefault();
-    onClose();
-  }}>
-    <header className="wb-panel-head"><h2 id={titleId}>{title}</h2></header>
-    {children}
-  </dialog>;
+  return <Dialog open closeOnOutsidePress={false} onOpenChange={open => { if (!open) onClose(); }}>
+    <DialogBackdrop className="wb-sheet-backdrop" />
+    <DialogContent className="wb-sheet" initialFocus="input">
+      <header className="wb-panel-head"><DialogTitle>{title}</DialogTitle></header>
+      {children}
+    </DialogContent>
+  </Dialog>;
 }
 
 export function Feedback({ error, status }: { error?: string; status?: string }) {
@@ -100,7 +93,7 @@ export function Feedback({ error, status }: { error?: string; status?: string })
 
 export function Loading({ error, retry }: { error: string; retry: () => void }) {
   return <div className="wb-body">{error
-    ? <><Feedback error={error} /><button className="wb-button" onClick={retry}>重试</button></>
+    ? <><Feedback error={error} /><Button className="wb-button" onClick={retry}>重试</Button></>
     : <span role="status">正在读取…</span>}</div>;
 }
 

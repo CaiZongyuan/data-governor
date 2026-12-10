@@ -186,8 +186,8 @@
   border-left: 1px solid var(--wb-border);
   box-shadow: -14px 0 50px #15151524;
 }
-.wb-sheet::backdrop { background: #16161635; }
-.wb-sheet[open], .wb-sheet-form { display: flex; flex-direction: column; }
+.wb-sheet-backdrop { position: fixed; inset: 0; background: #16161635; }
+.wb-sheet[data-open], .wb-sheet-form { display: flex; flex-direction: column; }
 .wb-sheet .wb-panel-head { padding: 15px 19px; border-bottom: 1px solid var(--wb-border); }
 .wb-sheet-form { flex: 1; min-height: 0; }
 .wb-sheet-body { flex: 1; overflow: auto; padding: 16px 19px; align-content: start; }

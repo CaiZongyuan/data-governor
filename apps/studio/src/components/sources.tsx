@@ -58,14 +58,14 @@ export function ImportDialog({ workspacePath, close, imported }: {
             <FieldLabel htmlFor="source-path">Parquet 文件路径</FieldLabel>
             <Input id="source-path" value={sourcePath} required disabled={pending} autoComplete="off" spellCheck={false}
               placeholder={'C:\\Data\\trips.parquet'} aria-invalid={invalid || undefined} aria-describedby="source-path-help"
-              onChange={event => { setSourcePath(event.target.value); setInvalid(false); }} />
+              onValueChange={value => { setSourcePath(value); setInvalid(false); }} />
             {invalid ? <FieldError id="source-path-help">请输入本地 Parquet 文件的绝对路径。</FieldError>
               : <FieldDescription id="source-path-help">使用本地文件的绝对路径。</FieldDescription>}
           </Field>
           <Field>
             <FieldLabel htmlFor="source-name">数据集名称（可选）</FieldLabel>
             <Input id="source-name" value={name} maxLength={255} disabled={pending} placeholder="默认使用文件名"
-              onChange={event => setName(event.target.value)} />
+              onValueChange={setName} />
           </Field>
         </FieldGroup>
         <ErrorNotice error={error} />

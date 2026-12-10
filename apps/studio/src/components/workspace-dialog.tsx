@@ -52,7 +52,7 @@ export function WorkspaceDialog({ mode, recent, close, opened }: {
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="workspace-path">工作区路径</FieldLabel>
-            <Input id="workspace-path" value={path} onChange={event => setPath(event.target.value)} required disabled={pending}
+            <Input id="workspace-path" value={path} onValueChange={setPath} required disabled={pending}
               placeholder={'C:\\Data\\workspace'} autoComplete="off" spellCheck={false} aria-describedby="workspace-path-help" />
             <FieldDescription id="workspace-path-help">路径相对于本机 Daemon，建议使用绝对路径。</FieldDescription>
           </Field>

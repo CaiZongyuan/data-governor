@@ -1,3 +1,5 @@
+import { Button } from '@ui-sdk/react/button';
+import { Input } from '@ui-sdk/react/input';
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { PipelineRevision, Run } from '@data-governor/protocol';
 import { request, studioRoutes } from '../api.ts';
@@ -36,7 +38,7 @@ export function RunsPage(props: WorkbenchProps) {
     {runId ? <SelectedRun key={runId} {...props} runId={runId} history={history} /> :
       <Panel title="历史运行"><div className="wb-empty">
         <strong>还没有运行记录</strong><p>登记治理流程后可授权运行。</p>
-        <button className="wb-button" onClick={() => props.navigate('pipelines')}>打开治理流程</button>
+        <Button className="wb-button" onClick={() => props.navigate('pipelines')}>打开治理流程</Button>
       </div></Panel>}
   </>;
 }
@@ -103,17 +105,17 @@ function SelectedRun({ workspacePath, data, navigate, refresh, runId, history }:
 
   const rows = run && !history.some(item => item.id === run.id) ? [run, ...history] : history;
   return <>
-    {rows.length > 0 && <Panel title="历史运行" actions={<button className="wb-button" disabled={busy} onClick={() => {
+    {rows.length > 0 && <Panel title="历史运行" actions={<Button className="wb-button" disabled={busy} onClick={() => {
       setRetry(attempt => attempt + 1);
       void act(refresh);
-    }}>刷新状态</button>}>
+    }}>刷新状态</Button>}>
       <Table label="历史运行" columns={['Run', '流程修订', '输入版本', '状态', '提交版本']}>
         {rows.map(previous => {
           const row = previous.id === run?.id ? run : previous;
           const pipeline = data.pipelines.find(item => item.id === row.pipelineId && item.revision === row.revision);
           return <tr key={row.id}>
-            <th scope="row"><button className="wb-button wb-run-id" aria-label={`打开运行 ${row.id}`} aria-pressed={row.id === runId}
-              disabled={busy} onClick={() => navigate('runs', row.id)}><code>{row.id.slice(0, 8)}</code></button></th>
+            <th scope="row"><Button className="wb-button wb-run-id" aria-label={`打开运行 ${row.id}`} aria-pressed={row.id === runId}
+              disabled={busy} onClick={() => navigate('runs', row.id)}><code>{row.id.slice(0, 8)}</code></Button></th>
             <td>{pipeline?.name ?? row.pipelineId} <code>r{row.revision}</code></td>
             <td><code>{referenceLabel(data.datasets, row.input)}</code></td>
             <td><RunBadge status={row.status} /></td><td>{row.output ? datasetLabel(row.output) : '—'}</td>
@@ -131,16 +133,16 @@ function SelectedRun({ workspacePath, data, navigate, refresh, runId, history }:
           <div className="wb-sheet-body wb-fields">
             <RunEvidence run={run} data={data} />
             {run.report && <Report report={run.report} />}
-            <label className="wb-field">批准人<input autoFocus required maxLength={255} value={approver}
-              onChange={event => setApprover(event.target.value)} disabled={busy} /></label>
+            <label className="wb-field">批准人<Input required maxLength={255} value={approver}
+              onValueChange={setApprover} disabled={busy} /></label>
             <Feedback error={error} />
           </div>
           <footer className="wb-sheet-actions">
-            <button type="button" className="wb-button" onClick={closeReview} disabled={busy}>返回</button>
-            <button type="button" className="wb-button wb-danger" disabled={busy || run.status !== 'awaiting_approval'} onClick={() => mutate('cancel')}>取消运行</button>
-            <button className="wb-button wb-primary" disabled={busy || run.status !== 'awaiting_approval' || !run.report?.passed || !approver.trim()}>
+            <Button type="button" className="wb-button" onClick={closeReview} disabled={busy}>返回</Button>
+            <Button type="button" className="wb-button wb-danger" disabled={busy || run.status !== 'awaiting_approval'} onClick={() => mutate('cancel')}>取消运行</Button>
+            <Button type="submit" className="wb-button wb-primary" disabled={busy || run.status !== 'awaiting_approval' || !run.report?.passed || !approver.trim()}>
               {busy ? '正在处理…' : '批准并提交版本'}
-            </button>
+            </Button>
           </footer>
         </form>
       </Sheet>}
@@ -171,12 +173,12 @@ function RunDetails({ run, workspacePath, data, navigate, busy, onReview, onCanc
   const pipeline = useResource<PipelineRevision>(studioRoutes.getPipeline, workspacePath, 'pipelineId', showSql ? run.pipelineId : undefined, run.revision);
 
   return <Panel title={run.id} description={new Date(run.createdAt).toLocaleString()} actions={<div className="wb-actions">
-    {run.status === 'awaiting_approval' && <button className="wb-button wb-primary" onClick={onReview} disabled={busy}>审核候选结果</button>}
-    {active(run) && <button className="wb-button wb-danger" disabled={busy} onClick={onCancel}>取消运行</button>}
-    <button className="wb-button" disabled={busy} onClick={() => navigate('pipelines', run.pipelineId, undefined, run.revision)}>查看治理流程</button>
-    {run.output && <button className="wb-button" disabled={busy} onClick={() => {
+    {run.status === 'awaiting_approval' && <Button className="wb-button wb-primary" onClick={onReview} disabled={busy}>审核候选结果</Button>}
+    {active(run) && <Button className="wb-button wb-danger" disabled={busy} onClick={onCancel}>取消运行</Button>}
+    <Button className="wb-button" disabled={busy} onClick={() => navigate('pipelines', run.pipelineId, undefined, run.revision)}>查看治理流程</Button>
+    {run.output && <Button className="wb-button" disabled={busy} onClick={() => {
       if (run.output) navigate('queries', run.output.datasetId, run.output.id);
-    }}>查询已提交版本</button>}
+    }}>查询已提交版本</Button>}
   </div>}>
     <div className="wb-body wb-fields">
       <div className="wb-run-status" role="status"><RunBadge status={run.status} />{statusDetails[run.status]}</div>

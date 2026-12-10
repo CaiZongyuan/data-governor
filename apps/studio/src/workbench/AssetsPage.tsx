@@ -1,3 +1,5 @@
+import { Button } from '@ui-sdk/react/button';
+import { Input } from '@ui-sdk/react/input';
 import { useState } from 'react';
 import { assetRightsSchema } from '@data-governor/protocol';
 import type { AssetManifest, ImportedAsset, QualityReport, QueryResult, SavedQuery } from '@data-governor/protocol';
@@ -60,9 +62,9 @@ export function AssetsPage(props: WorkbenchProps) {
   return <>
     <Heading title="资产" description="导出固定的数据与查询，或在当前工作区导入并独立复核。" />
     <Feedback error={error} status={busy ? '正在处理资产…' : undefined} />
-    <Panel title="准备交付包" actions={<button className="wb-button wb-primary" disabled={!ready || busy} onClick={() => setReviewing(true)}>
+    <Panel title="准备交付包" actions={<Button className="wb-button wb-primary" disabled={!ready || busy} onClick={() => setReviewing(true)}>
       审核并批准导出
-    </button>}>
+    </Button>}>
       <div className="wb-body wb-fields">
         {queries.length > 0 && <label className="wb-field">已保存查询
           <select value={queryKey} onChange={event => setQueryKey(event.target.value)} disabled={busy}>
@@ -79,22 +81,22 @@ export function AssetsPage(props: WorkbenchProps) {
         {ready && <Facts facts={[
           ['数据版本', ready.output ? <code>{datasetLabel(ready.output)}</code> : referenceLabel(data.datasets, selected.dataset)],
           ['质量证据', <Badge tone="good">质量通过 · {ready.report?.results.length} 条规则</Badge>],
-          ['运行', <button className="wb-link" onClick={() => navigate('runs', ready.id)}><code>{ready.id}</code></button>],
+          ['运行', <Button className="wb-link" onClick={() => navigate('runs', ready.id)}><code>{ready.id}</code></Button>],
         ]} />}
-        {!queries.length && <div><button className="wb-button" onClick={() => navigate('queries')}>打开 SQL 编辑器</button></div>}
+        {!queries.length && <div><Button className="wb-button" onClick={() => navigate('queries')}>打开 SQL 编辑器</Button></div>}
       </div>
     </Panel>
     <Panel title="导入与复核" description="在当前工作区导入本地交付包。">
       <form className="wb-body wb-inline-form" onSubmit={event => { event.preventDefault(); importAsset(); }}>
-        <label className="wb-field">交付包目录<input value={directory} onChange={event => setDirectory(event.target.value)} disabled={busy} required /></label>
-        <button className="wb-button" disabled={busy || !directory.trim()}>导入交付包</button>
+        <label className="wb-field">交付包目录<Input value={directory} onValueChange={setDirectory} disabled={busy} required /></label>
+        <Button type="submit" className="wb-button" disabled={busy || !directory.trim()}>导入交付包</Button>
       </form>
     </Panel>
     {data.exports.length > 0 && <Panel title="已导出资产">
       <Table label="已导出资产" columns={['交付包', '数据版本', '查询修订', '批准人']}>
         {data.exports.map(item => <tr key={item.manifest.id}>
-          <th scope="row"><button className="wb-link" aria-label={`查看资产 ${item.manifest.id}`} disabled={busy}
-            onClick={() => { setReleasing(item); clearError(); }}><code>{item.manifest.id.slice(0, 8)}</code></button></th>
+          <th scope="row"><Button className="wb-link" aria-label={`查看资产 ${item.manifest.id}`} disabled={busy}
+            onClick={() => { setReleasing(item); clearError(); }}><code>{item.manifest.id.slice(0, 8)}</code></Button></th>
           <td>{datasetLabel(item.manifest.data)}</td><td>{item.manifest.query.name} · r{item.manifest.query.revision}</td><td>{item.manifest.approvedBy}</td>
         </tr>)}
       </Table>
@@ -111,18 +113,18 @@ export function AssetsPage(props: WorkbenchProps) {
     {data.imports.length > 0 && <Panel title="已导入资产">
       <Table label="已导入资产" columns={['交付包', '本地版本', '交付查询']}>
         {data.imports.map(item => <tr key={item.assetId}>
-          <th scope="row"><button className="wb-link" aria-label={`查看导入资产 ${item.assetId}`} disabled={busy} onClick={() => {
+          <th scope="row"><Button className="wb-link" aria-label={`查看导入资产 ${item.assetId}`} disabled={busy} onClick={() => {
             if (imported?.assetId !== item.assetId) setVerification(undefined);
             setReceiving(item);
             clearError();
-          }}><code>{item.assetId.slice(0, 8)}</code></button></th>
+          }}><code>{item.assetId.slice(0, 8)}</code></Button></th>
           <td>{datasetLabel(item.version)}</td><td>{item.query.name} · r{item.query.revision}</td>
         </tr>)}
       </Table>
     </Panel>}
     {imported && <Panel title="已导入的交付包" actions={<div className="wb-actions">
-      <button className="wb-button" disabled={busy} onClick={() => navigate('queries', imported.query.id, undefined, imported.query.revision)}>打开交付查询</button>
-      <button className="wb-button wb-primary" disabled={busy} onClick={() => verifyAsset(imported.assetId)}>重跑查询和检查</button>
+      <Button className="wb-button" disabled={busy} onClick={() => navigate('queries', imported.query.id, undefined, imported.query.revision)}>打开交付查询</Button>
+      <Button className="wb-button wb-primary" disabled={busy} onClick={() => verifyAsset(imported.assetId)}>重跑查询和检查</Button>
     </div>}>
       <div className="wb-body"><Facts facts={[
         ['交付包', <code>{imported.assetId}</code>],
@@ -227,17 +229,17 @@ function ExportSheet({ workspacePath, query, data, report, onClose, onExport, re
           {query.parameters.length > 0 && <pre>{JSON.stringify(query.parameters, null, 2)}</pre>}
         </details>
         <Report report={report} />
-        <label className="wb-field">导出目录<input autoFocus required value={directory} onChange={event => setDirectory(event.target.value)} disabled={busy} /></label>
-        <label className="wb-field">数据来源<input required value={source} onChange={event => setSource(event.target.value)} disabled={busy} /></label>
-        <label className="wb-field">许可条款<input required value={license} onChange={event => setLicense(event.target.value)} disabled={busy} /></label>
-        <label className="wb-field">批准人<input required maxLength={255} value={approver} onChange={event => setApprover(event.target.value)} disabled={busy} /></label>
+        <label className="wb-field">导出目录<Input required value={directory} onValueChange={setDirectory} disabled={busy} /></label>
+        <label className="wb-field">数据来源<Input required value={source} onValueChange={setSource} disabled={busy} /></label>
+        <label className="wb-field">许可条款<Input required value={license} onValueChange={setLicense} disabled={busy} /></label>
+        <label className="wb-field">批准人<Input required maxLength={255} value={approver} onValueChange={setApprover} disabled={busy} /></label>
         <label className="wb-check"><input type="checkbox" required checked={allowed} onChange={event => setAllowed(event.target.checked)} disabled={busy} />所披露的条款允许再分发此数据</label>
         <Feedback error={error} />
       </div>
-      <footer className="wb-sheet-actions"><button type="button" className="wb-button" onClick={onClose} disabled={busy}>取消</button>
-        <button className="wb-button wb-primary" disabled={busy || !allowed || !source.trim() || !license.trim() || !directory.trim() || !approver.trim()}>
+      <footer className="wb-sheet-actions"><Button type="button" className="wb-button" onClick={onClose} disabled={busy}>取消</Button>
+        <Button type="submit" className="wb-button wb-primary" disabled={busy || !allowed || !source.trim() || !license.trim() || !directory.trim() || !approver.trim()}>
           {busy ? '正在导出…' : '批准导出'}
-        </button></footer>
+        </Button></footer>
     </form>
   </Sheet>;
 }

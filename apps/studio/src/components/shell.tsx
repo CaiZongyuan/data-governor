@@ -180,9 +180,9 @@ export function SearchDialog({ close, data }: { close(): void; data: WorkspaceCo
   ];
   const matches = entries.filter(item => `${item.title} ${item.detail} ${item.to.resourceId ?? ''} ${item.to.versionId ?? ''}`.toLowerCase().includes(term)).slice(0, 30);
   return <Dialog open onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent>
+    <DialogContent initialFocus="input[type=search]">
       <DialogHeader><DialogTitle>搜索资源</DialogTitle><DialogDescription>{workspaceName(data.workspace.path)}</DialogDescription></DialogHeader>
-      <Input autoFocus type="search" value={value} aria-label="搜索资源" placeholder="搜索名称、资源类型或 ID" onChange={event => setValue(event.target.value)} />
+      <Input type="search" value={value} aria-label="搜索资源" placeholder="搜索名称、资源类型或 ID" onValueChange={setValue} />
       <div className="compact-list" aria-label="搜索结果">
         {matches.length ? matches.map(item => <ResourceLink className="resource-row"
           key={`${item.to.view}:${item.to.resourceId}:${item.to.versionId}:${item.to.revision}:${item.detail}`} to={item.to} onClick={close}>

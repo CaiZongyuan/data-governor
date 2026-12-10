@@ -3,14 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "build": "vite build", "typecheck": "tsc --noEmit" },
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
-    "@data-governor/protocol": "workspace:*",
     "@codemirror/commands": "6.11.2",
     "@codemirror/lang-sql": "6.10.0",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
+    "@data-governor/protocol": "workspace:*",
+    "@ui-sdk/core": "0.1.0-beta.24",
+    "@ui-sdk/react": "0.1.0-beta.24",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "react": "19.2.3",
