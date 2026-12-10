@@ -1,0 +1,21 @@
+{
+  "publisher": "New York City Taxi and Limousine Commission (TLC)",
+  "dataset": "Yellow Taxi Trip Records",
+  "month": "2024-01",
+  "listingUrl": "https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page",
+  "url": "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet",
+  "fileName": "yellow_tripdata_2024-01.parquet",
+  "downloadedOn": "2026-12-10",
+  "sourceLastModified": "Thu, 21 Mar 2024 15:35:44 GMT",
+  "bytes": 49961641,
+  "sha256": "c4d59da7bbc8abaeeeb1727947ee93d9891a71acb42854bd80db1571b2030510",
+  "rows": 2964624,
+  "dictionary": {
+    "url": "https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf",
+    "revisionDate": "2026-11-05",
+    "datasetAttachmentUrl": "https://data.cityofnewyork.us/views/rwwi-khbc/files/b8031475-66bd-4356-91d4-b93bdc4e2918?download=true",
+    "datasetAttachmentSha256": "593c5acf1ef458464af61913d52b5fa467dc321252c2ba989e5e4bd41ef5c77b"
+  },
+  "termsOfUseUrl": "https://www.nyc.gov/main/terms-of-use",
+  "catalogMetadataUrl": "https://data.cityofnewyork.us/api/views/rwwi-khbc.json"
+}
