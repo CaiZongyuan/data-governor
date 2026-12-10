@@ -5,7 +5,7 @@ import { Catalog } from '@/components/catalog';
 import { DatasetPage } from '@/components/datasets';
 import { Entrance, Overview, SearchDialog, StudioShell } from '@/components/shell';
 import { ImportDialog, Sources } from '@/components/sources';
-import { Busy, EmptyState, ErrorNotice, PageHeading, Panel } from '@/components/studio-ui';
+import { Busy, ErrorNotice, PageHeading, Panel } from '@/components/studio-ui';
 import { Button } from '@/components/ui/button';
 import { WorkspaceDialog } from '@/components/workspace-dialog';
 import type { WorkspaceAction } from '@/components/workspace-dialog';
@@ -14,6 +14,7 @@ import type { Destination, Location } from '@/navigation';
 import { datasetLink, groupDatasets, recentWorkspaces, useWorkspace, workspaceName } from '@/workspace';
 
 const Workbench = lazy(async () => ({ default: (await import('@/workbench/Workbench')).Workbench }));
+const DashboardPage = lazy(async () => ({ default: (await import('@/dashboard/DashboardPage')).DashboardPage }));
 
 export function App({ session }: { session: Promise<{ error?: unknown }> }) {
   return <Suspense fallback={<main className="welcome-content"><Busy>正在连接 Studio…</Busy></main>}>
@@ -103,7 +104,9 @@ function WorkspaceStudio({ location, workspacePath, initialData, go, switchWorks
       case 'overview': return <Overview name={name} latest={latest} data={data} onImport={onImport} />;
       case 'sources': return <Sources versions={data.datasets} imports={new Set(data.imports.map(item => item.version.id))} onImport={onImport} />;
       case 'datasets': return <DatasetPage location={location} groups={groups} data={data} onImport={onImport} />;
-      case 'dashboard': return <><PageHeading title="Dashboard" /><EmptyState title="即将在 P4 开放" description="将使用保存的查询和固定的数据版本创建 Dashboard。" /></>;
+      case 'dashboard': return <Suspense fallback={<Busy />}>
+        <DashboardPage workspacePath={canonicalPath} data={data} resourceId={resourceId} revision={revision} navigate={navigate} />
+      </Suspense>;
       case 'integrations': return <>
         <PageHeading title="接入" description="使用 CLI 与 Skill 访问 Studio 中的同一份工作区数据。" />
         <Panel title="CLI 与 Skill"><div className="home-next">在终端中运行 <code>pnpm dev --help</code> 查看本地命令。</div></Panel>

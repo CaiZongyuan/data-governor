@@ -29,7 +29,7 @@ function Brand({ linked = false }: { linked?: boolean }) {
 
 function NavLinks({ views, active }: { views: View[]; active: View }) {
   return <>{views.map(view => <ResourceLink key={view} className="nav-link" to={{ view }} aria-current={view === active ? 'page' : undefined}>
-    <Icon name={pages[view][1]} /><span>{pages[view][0]}</span>{view === 'dashboard' && <small>P4</small>}
+    <Icon name={pages[view][1]} /><span>{pages[view][0]}</span>
   </ResourceLink>)}</>;
 }
 
