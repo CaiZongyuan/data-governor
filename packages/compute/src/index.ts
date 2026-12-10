@@ -1,56 +1,15 @@
-import { realpath, stat } from 'node:fs/promises';
-import { extname, parse, resolve } from 'node:path';
 import { AppError, queryInputSchema } from '@data-governor/protocol';
 import type { Parameter, QueryResult } from '@data-governor/protocol';
-import { DOUBLE, DuckDBInstance, JsonDuckDBValueConverter, quotedString, StatementType } from '@duckdb/node-api';
+import { JsonDuckDBValueConverter, quotedString } from '@duckdb/node-api';
 import type { DuckDBResult } from '@duckdb/node-api';
+import { bindParameters, createInstance, invalidStatement, prepareSelect, resolveParquetPath, scopeDataset } from './runtime.ts';
+import { startsWithSelectOrWith } from './sql.ts';
+
+export { profileDataset, verifyDataset } from './quality.ts';
+export { transformDataset } from './transform.ts';
 
 const queryOptions = queryInputSchema.pick({ sql: true, parameters: true, limit: true, offset: true });
 const maxResultBytes = 8 * 1024 * 1024;
-const invalidStatement = 'Expected one read-only SELECT or WITH statement.';
-
-function isLocalParquetPath(path: string): boolean {
-  const root = parse(path).root;
-  return (process.platform !== 'win32' || /^[A-Z]:[\\/]$/i.test(root)) &&
-    extname(path).toLowerCase() === '.parquet' &&
-    !/[:\0*?[\]]/.test(path.slice(root.length));
-}
-
-async function resolveParquetPath(filePath: string): Promise<string> {
-  const path = resolve(filePath);
-  if (isLocalParquetPath(path)) {
-    try {
-      const canonical = await realpath(path);
-      if (isLocalParquetPath(canonical) && (await stat(canonical)).isFile()) {
-        return process.platform === 'win32' ? canonical.replaceAll('\\', '/') : canonical;
-      }
-    } catch {
-      throw new AppError('INVALID_PARQUET_PATH', 'Cannot access the local Parquet file.');
-    }
-  }
-  throw new AppError('INVALID_PARQUET_PATH', 'Expected a local Parquet file.');
-}
-
-function startsWithSelectOrWith(sql: string): boolean {
-  // DuckDB accepts nested block comments before the first keyword.
-  const trivia = /(?:\s+|--[^\r\n]*|\/\*)/y;
-  const blockMarker = /\/\*|\*\//g;
-  let start = 0;
-  for (let match = trivia.exec(sql); match; match = trivia.exec(sql)) {
-    if (match[0] === '/*') {
-      blockMarker.lastIndex = trivia.lastIndex;
-      let depth = 1;
-      while (depth > 0) {
-        const marker = blockMarker.exec(sql);
-        if (!marker) return false;
-        depth += marker[0] === '/*' ? 1 : -1;
-      }
-      trivia.lastIndex = blockMarker.lastIndex;
-    }
-    start = trivia.lastIndex;
-  }
-  return /^(SELECT|WITH)\b/i.test(sql.slice(start));
-}
 
 async function readPage(result: DuckDBResult, limit: number, offset: number): Promise<QueryResult> {
   const columns = result.columnNames().map((name, index) => ({
@@ -103,42 +62,14 @@ export async function runQuery(input: {
   }
 
   const path = quotedString(await resolveParquetPath(input.filePath));
-  const instance = await DuckDBInstance.create(':memory:', {
-    allow_community_extensions: 'false',
-    allow_persistent_secrets: 'false',
-    allow_unsigned_extensions: 'false',
-    autoinstall_known_extensions: 'false',
-    autoload_known_extensions: 'false',
-    memory_limit: '256MiB',
-    threads: '2',
-    max_temp_directory_size: '0B',
-  });
+  const instance = await createInstance();
   try {
     const connection = await instance.connect();
     try {
-      await connection.run(`SET allowed_paths = [${path}]`);
-      await connection.run('SET enable_external_access = false');
-      await connection.run('SET lock_configuration = true');
-      await connection.run(`CREATE TEMP VIEW data AS SELECT * FROM read_parquet(${path})`);
-
-      const statements = await connection.extractStatements(sql);
-      if (statements.count !== 1) throw new AppError('INVALID_QUERY', invalidStatement);
-
-      const statement = await statements.prepare(0);
+      await scopeDataset(connection, path);
+      const statement = await prepareSelect(connection, sql);
       try {
-        if (statement.statementType !== StatementType.SELECT) {
-          throw new AppError('INVALID_QUERY', invalidStatement);
-        }
-        if (statement.parameterCount !== parameters.length || parameters.some(
-          (_, index) => statement.parameterName(index + 1) !== String(index + 1),
-        )) {
-          throw new AppError('INVALID_QUERY', 'Supply one value for each positional SQL parameter.');
-        }
-        parameters.forEach((value, index) => {
-          // Neo infers BIGINT for integral numbers even when they exceed its range.
-          const type = typeof value === 'number' && !Number.isSafeInteger(value) ? DOUBLE : undefined;
-          statement.bindValue(index + 1, value, type);
-        });
+        bindParameters(statement, parameters);
         return await readPage(await statement.stream(), limit, offset);
       } finally {
         statement.destroySync();
