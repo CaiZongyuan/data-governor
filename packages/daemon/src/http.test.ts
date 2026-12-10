@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,6 +15,7 @@ import { protocolVersion, routes } from '@data-governor/protocol';
 import type { AssetManifest, DatasetProfile, DatasetVersion, ImportedAsset, PipelineInput, PipelineRevision, QualityReport, QueryResult, Run, SavedQuery, Workspace } from '@data-governor/protocol';
 import { dashboardArrowContentType, dashboardRoutes } from '@data-governor/protocol/dashboard';
 import type { DashboardDefinition, DashboardSession, SavedDashboard } from '@data-governor/protocol/dashboard';
+import { feedbackInboxSchema, feedbackRoutes, feedbackSchema } from '@data-governor/protocol/feedback';
 import { studioRoutes, workspaceContentsSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease } from '@data-governor/protocol/studio';
 import { createAdaptorServer } from '@hono/node-server';
@@ -78,6 +80,135 @@ async function fixture(path: string) {
     db.closeSync();
   }
 }
+
+test('Pi feedback matches an exact revision and session, survives restart, and migrates a P5 catalog', async t => {
+  const root = await scratch(t);
+  const workspacePath = join(root, 'workspace');
+  const otherPath = join(root, 'other workspace');
+  const sourcePath = join(root, 'input.parquet');
+  await fixture(sourcePath);
+  const catalog = new Catalog();
+  const { workspace, otherWorkspace, first, second } = await (async () => {
+    try {
+      const workspace = await catalog.createWorkspace(workspacePath);
+      const otherWorkspace = await catalog.createWorkspace(otherPath);
+      const version = await catalog.importDataset({ workspacePath, sourcePath });
+      const dataset = { datasetId: version.datasetId, versionId: version.id };
+      const first = await catalog.saveQuery(workspacePath, { name: 'First', dataset, sql: 'SELECT * FROM data' });
+      const second = await catalog.saveQuery(workspacePath, {
+        id: first.id, expectedRevision: first.revision, name: 'Second', dataset, sql: 'SELECT label FROM data',
+      });
+      return { workspace, otherWorkspace, first, second };
+    } finally {
+      await catalog.close();
+    }
+  })();
+  const catalogPath = join(workspacePath, '.opendata', 'catalog.sqlite');
+  {
+    using db = new DatabaseSync(catalogPath);
+    db.exec('DROP INDEX dashboard_workspace; DROP TABLE feedback; DROP TABLE pi_sessions; PRAGMA user_version = 3');
+  }
+
+  const sessionId = randomUUID();
+  const otherSessionId = randomUUID();
+  const session = { workspacePath, sessionId };
+  const resource = { kind: 'query', id: first.id, revision: first.revision };
+  const draft = { ...session, resource, author: 'Operator', anchor: 'label', text: '\nReview this row: "example".\n' };
+  const issue = async (api: ReturnType<typeof createHarness>, path: string, piSessionId?: string) => {
+    const { token } = await api.json<{ token: string }>(studioRoutes.agentToken, { workspacePath: path, piSessionId });
+    return { Authorization: `Bearer ${token}` };
+  };
+  let savedId: string;
+  let unreadId: string;
+  let oldGrant: Awaited<ReturnType<typeof issue>>;
+  const api = createHarness();
+  try {
+    const grant = await issue(api, workspacePath, sessionId);
+    oldGrant = grant;
+    const ordinary = await issue(api, workspacePath);
+    const otherSession = await issue(api, workspacePath, otherSessionId);
+    const otherWorkspaceGrant = await issue(api, otherPath, sessionId);
+    const studio = await api.session((await api.launch()).ticket);
+    assert.equal((await api.post(feedbackRoutes.submit, draft)).status, 404);
+    assert.equal((await api.post(feedbackRoutes.attach, session)).status, 403);
+    assert.equal((await api.post(feedbackRoutes.attach, session, ordinary)).status, 403);
+    assert.equal((await api.post(feedbackRoutes.attach, session, otherSession)).status, 403);
+    assert.equal((await api.post(feedbackRoutes.attach, session, otherWorkspaceGrant)).status, 403);
+    assert.deepEqual(await api.json(feedbackRoutes.attach, session, grant), { workspaceId: workspace.id, sessionId });
+    assert.deepEqual(await api.json(feedbackRoutes.attach, { ...session, sessionId: otherSessionId }, otherSession), {
+      workspaceId: workspace.id, sessionId: otherSessionId,
+    });
+    assert.deepEqual(await api.json(feedbackRoutes.attach, { workspacePath: otherPath, sessionId }, otherWorkspaceGrant), {
+      workspaceId: otherWorkspace.id, sessionId,
+    });
+    assert.equal((await api.post(feedbackRoutes.submit, draft, ordinary)).status, 403);
+    assert.equal((await api.post(feedbackRoutes.submit, draft, grant)).status, 403);
+    assert.equal((await api.post(feedbackRoutes.submit, draft, studio.headers)).status, 403);
+    assert.equal((await api.post(studioRoutes.approveRun, { workspacePath, runId: randomUUID(), approvedBy: 'Operator' }, grant)).status, 403);
+    assert.equal((await api.post(feedbackRoutes.submit, { ...draft, resource: { ...resource, revision: 3 } })).status, 404);
+    assert.equal((await api.post(feedbackRoutes.submit, { ...draft, workspacePath: otherPath })).status, 404);
+
+    const saved = feedbackSchema.parse(await api.json(feedbackRoutes.submit, draft, undefined, 201));
+    const unread = feedbackSchema.parse(await api.json(feedbackRoutes.submit, {
+      ...draft, resource: { ...resource, revision: second.revision }, text: 'Still pending after restart',
+    }, undefined, 201));
+    savedId = saved.id;
+    unreadId = unread.id;
+    assert.deepEqual(saved.resource, resource);
+    assert.equal(saved.text, draft.text);
+    assert.equal(saved.workspaceId, workspace.id);
+    assert.equal(saved.readAt, null);
+    assert.deepEqual(feedbackInboxSchema.parse(await api.json(feedbackRoutes.inbox, session, grant)), {
+      feedback: [saved, unread], hasMore: false,
+    });
+    assert.equal((await api.post(feedbackRoutes.inbox, session, ordinary)).status, 403);
+    assert.equal((await api.post(feedbackRoutes.inbox, session, otherSession)).status, 403);
+    assert.equal((await api.post(feedbackRoutes.inbox, { workspacePath: otherPath, sessionId }, grant)).status, 403);
+    assert.deepEqual(await api.json(feedbackRoutes.inbox, { ...session, sessionId: otherSessionId }, otherSession), {
+      feedback: [], hasMore: false,
+    });
+    assert.deepEqual(await api.json(feedbackRoutes.inbox, { workspacePath: otherPath, sessionId }, otherWorkspaceGrant), {
+      feedback: [], hasMore: false,
+    });
+    const read = { ...session, feedbackId: savedId };
+    assert.equal((await api.post(feedbackRoutes.read, read, otherSession)).status, 403);
+    assert.equal((await api.post(feedbackRoutes.read, { ...read, sessionId: otherSessionId }, otherSession)).status, 404);
+    assert.equal((await api.post(feedbackRoutes.read, { ...read, workspacePath: otherPath }, otherWorkspaceGrant)).status, 404);
+    const marked = feedbackSchema.parse(await api.json(feedbackRoutes.read, read, grant));
+    assert.ok(marked.readAt);
+    assert.deepEqual(await api.json(feedbackRoutes.read, read, grant), marked);
+  } finally {
+    await api.catalog.close();
+  }
+
+  {
+    using backup = new DatabaseSync(`${catalogPath}.v3.bak`, { readOnly: true });
+    assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 3);
+    assert.equal(backup.prepare('SELECT COUNT(*) AS count FROM resource_revisions').get()?.count, 2);
+  }
+  {
+    using db = new DatabaseSync(catalogPath);
+    db.exec('DROP INDEX dashboard_workspace; PRAGMA user_version = 4');
+  }
+
+  const restarted = createHarness();
+  try {
+    assert.equal((await restarted.post(feedbackRoutes.inbox, session, oldGrant)).status, 401);
+    const queuedOffline = feedbackSchema.parse(await restarted.json(feedbackRoutes.submit, draft, undefined, 201));
+    const grant = await issue(restarted, workspacePath, sessionId);
+    await restarted.json(feedbackRoutes.attach, session, grant);
+    const inbox = feedbackInboxSchema.parse(await restarted.json(feedbackRoutes.inbox, session, grant));
+    assert.deepEqual(inbox.feedback.map(item => item.id), [unreadId, queuedOffline.id]);
+    assert.equal(inbox.feedback.some(item => item.id === savedId), false);
+    assert.deepEqual(inbox.feedback.map(item => item.resource), [{ ...resource, revision: second.revision }, resource]);
+    assert.deepEqual(await restarted.catalog.getSavedQuery(workspacePath, first.id, first.revision), first);
+    using backup = new DatabaseSync(`${catalogPath}.v4.bak`, { readOnly: true });
+    assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 4);
+    assert.equal(backup.prepare('SELECT COUNT(*) AS count FROM feedback').get()?.count, 2);
+  } finally {
+    await restarted.catalog.close();
+  }
+});
 
 test('Studio serves its build and redeems a single-use ticket for an origin-checked session', async t => {
   const root = await scratch(t);

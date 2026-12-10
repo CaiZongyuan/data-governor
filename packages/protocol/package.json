@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./studio": "./src/studio.ts", "./dashboard": "./src/dashboard.ts" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./dashboard": "./src/dashboard.ts",
+    "./feedback": "./src/feedback.ts",
+    "./resource": "./src/resource.ts",
+    "./studio": "./src/studio.ts"
+  },
   "dependencies": { "zod": "4.6.7" }
 }

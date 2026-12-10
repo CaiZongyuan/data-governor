@@ -28,12 +28,13 @@ import {
   cancelDashboardQuerySchema, closeDashboardSessionSchema, dashboardArrowContentType, dashboardQuerySchema,
   dashboardRoutes, dashboardWorkspaceSchema, getDashboardSchema, openDashboardSessionSchema, saveDashboardSchema,
 } from '@data-governor/protocol/dashboard';
+import { feedbackReadSchema, feedbackRoutes, feedbackSubmitSchema, piSessionIdSchema, piSessionInputSchema } from '@data-governor/protocol/feedback';
 import { studioRoutes } from '@data-governor/protocol/studio';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { createAccess, workspaceScope } from './access.ts';
+import { createAccess, requirePiSession, workspaceScope } from './access.ts';
 import type { AccessEnv } from './access.ts';
 import { DashboardSessions } from './dashboard.ts';
 import { workspaceEvents } from './events.ts';
@@ -46,7 +47,8 @@ export type CatalogAccess = Pick<Catalog,
   'registerPipeline' | 'getPipeline' | 'startRun' | 'getRun' | 'cancelRun' | 'approveRun' |
   'saveQuery' | 'getSavedQuery' | 'runSavedQuery' | 'getAssetExportSource' | 'recordAssetRelease' |
   'getAssetRelease' | 'importAssetVersion' | 'verifyImportedAsset' | 'close' |
-  'listDashboards' | 'getDashboard' | 'saveDashboard'
+  'listDashboards' | 'getDashboard' | 'saveDashboard' |
+  'attachPiSession' | 'submitFeedback' | 'feedbackInbox' | 'markFeedbackRead'
 >;
 
 export interface DaemonDependencies {
@@ -174,9 +176,28 @@ export function createApp(options: {
     return c.body(null, 204);
   });
   app.post(studioRoutes.agentToken, async c => {
-    const { workspacePath } = await readInput(c, workspaceRequest);
+    const { workspacePath, piSessionId } = await readInput(c, workspaceRequest.extend({ piSessionId: piSessionIdSchema.optional() }));
     const workspace = await catalog.getWorkspace(workspacePath);
-    return c.json({ token: access.issueAgent(workspace.path, workspacePath) });
+    return c.json({ token: access.issueAgent(workspace.path, workspacePath, piSessionId) });
+  });
+  app.post(feedbackRoutes.attach, async c => {
+    const { workspacePath, sessionId } = await readWorkspace(c, piSessionInputSchema);
+    requirePiSession(c, sessionId);
+    return c.json(await catalog.attachPiSession(workspacePath, sessionId));
+  });
+  app.post(feedbackRoutes.submit, async c => {
+    const { workspacePath, sessionId, ...draft } = await readInput(c, feedbackSubmitSchema);
+    return c.json(await catalog.submitFeedback(workspacePath, sessionId, draft), 201);
+  });
+  app.post(feedbackRoutes.inbox, async c => {
+    const { workspacePath, sessionId } = await readWorkspace(c, piSessionInputSchema);
+    requirePiSession(c, sessionId);
+    return c.json(await catalog.feedbackInbox(workspacePath, sessionId));
+  });
+  app.post(feedbackRoutes.read, async c => {
+    const { workspacePath, sessionId, feedbackId } = await readWorkspace(c, feedbackReadSchema);
+    requirePiSession(c, sessionId);
+    return c.json(await catalog.markFeedbackRead(workspacePath, sessionId, feedbackId));
   });
   app.get(studioRoutes.events, c => {
     if (c.req.method !== 'GET') return c.body(null, 405, { Allow: 'GET' });

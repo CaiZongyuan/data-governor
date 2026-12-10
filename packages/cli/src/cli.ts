@@ -6,6 +6,7 @@ import { copyAsset } from '@data-governor/asset';
 import {
   createWorkspace,
   executeQuery,
+  formatResourceLink,
   getApprovedAsset,
   getDatasetProfile,
   getPipeline,
@@ -20,9 +21,10 @@ import {
   startDaemon,
   statusDaemon,
   stopDaemon,
-  studioAddress,
+  submitFeedback,
 } from '@data-governor/client';
 import { AppError, datasetRefSchema, pipelineInputSchema, queryInputSchema } from '@data-governor/protocol';
+import { feedbackDraftSchema, piSessionIdSchema } from '@data-governor/protocol/feedback';
 
 const help = `Data Governor
 
@@ -37,7 +39,9 @@ const help = `Data Governor
   open-data run status <runId> [--workspace <path>]
   open-data asset download <assetId> --out <new-directory> [--workspace <path>]
   open-data show <dataset|pipeline|query|run|asset>:<id> [--revision <n>] [--version <id>] [--workspace <path>]
-  open-data agent token [--workspace <path>]
+  open-data agent token [--workspace <path>] [--pi-session <id>]
+  open-data feedback submit <dataset|pipeline|query>:<id> --pi-session <id> --author <name> --file <text>
+                            [--revision <n> | --version <id>] [--anchor <text>] [--workspace <path>]
   open-data studio open [--workspace <path>]
   open-data daemon start|status|stop [--json]
 
@@ -113,13 +117,14 @@ async function readPipeline(path: string) {
 
 async function showResource(workspacePath: string, reference: string, versionId?: string, revision?: number) {
   const [kind, id, ...rest] = reference.split(':');
-  if (!kind || !id || rest.length || !['dataset', 'query', 'pipeline', 'run', 'asset'].includes(kind)) usage('Expected <resource-kind>:<id>');
+  if (!id || rest.length || (kind !== 'dataset' && kind !== 'query' && kind !== 'pipeline' && kind !== 'run' && kind !== 'asset')) {
+    usage('Expected <resource-kind>:<id>');
+  }
   if ((versionId !== undefined && kind !== 'dataset') || (revision !== undefined && kind !== 'pipeline' && kind !== 'query')) {
     usage('Use --version for datasets and --revision for Pipelines and Queries');
   }
   const contents = await getWorkspaceContents(workspacePath);
   let data: unknown;
-  let view = `${kind}s`;
   switch (kind) {
     case 'dataset': {
       const versions = contents.datasets.filter(item => item.datasetId === id);
@@ -134,7 +139,6 @@ async function showResource(workspacePath: string, reference: string, versionId?
       const query = await getSavedQuery(workspacePath, id, revision);
       data = query;
       revision = query.revision;
-      view = 'queries';
       break;
     }
     case 'pipeline': {
@@ -151,10 +155,7 @@ async function showResource(workspacePath: string, reference: string, versionId?
       break;
   }
   if (!data) throw new AppError('NOT_FOUND', 'The requested resource is absent from this workspace.', 404);
-  const uri = new URL(`open-data://workspace/${contents.workspace.id}/${kind}/${id}`);
-  if (versionId) uri.searchParams.set('version', versionId);
-  if (revision !== undefined) uri.searchParams.set('revision', String(revision));
-  return { uri: uri.href, url: await studioAddress(workspacePath, view, id, versionId, revision), resource: data };
+  return { ...await formatResourceLink({ ...contents.workspace, path: workspacePath }, kind, id, versionId, revision), resource: data };
 }
 
 function writeResult(value: unknown, json: boolean): void {
@@ -173,6 +174,7 @@ async function main(args: string[]): Promise<void> {
         dataset: { type: 'string' }, file: { type: 'string' }, parameters: { type: 'string' },
         limit: { type: 'string' }, offset: { type: 'string' }, out: { type: 'string' },
         revision: { type: 'string' }, version: { type: 'string' },
+        'pi-session': { type: 'string' }, author: { type: 'string' }, anchor: { type: 'string' },
       },
     });
     if (values.help || !positionals.length) {
@@ -191,14 +193,15 @@ async function main(args: string[]): Promise<void> {
       'query saved': ['workspace', 'revision', 'limit', 'offset'],
       'catalog list': ['workspace'], 'dataset profile': ['workspace'], 'resource register': ['workspace'],
       'run status': ['workspace'], 'asset download': ['workspace', 'out'],
-      'studio open': ['workspace'], 'agent token': ['workspace'], show: ['workspace', 'revision', 'version'],
+      'studio open': ['workspace'], 'agent token': ['workspace', 'pi-session'], show: ['workspace', 'revision', 'version'],
+      'feedback submit': ['workspace', 'pi-session', 'author', 'file', 'anchor', 'revision', 'version'],
       'daemon start': [], 'daemon status': [], 'daemon stop': [],
     };
     if (!Object.hasOwn(allowed, name)) usage('Unknown command. Use --help to see available commands.');
     for (const key of Object.keys(values)) {
       if (key !== 'json' && !allowed[name].includes(key)) usage(`--${key} is not supported by ${name}`);
     }
-    const takesPath = ['workspace create', 'dataset import', 'dataset profile', 'resource register', 'run status', 'query saved', 'asset download'];
+    const takesPath = ['workspace create', 'dataset import', 'dataset profile', 'resource register', 'run status', 'query saved', 'asset download', 'feedback submit'];
     if (path !== undefined && !takesPath.includes(name)) {
       usage(`Unexpected positional argument for ${name}`);
     }
@@ -249,9 +252,29 @@ async function main(args: string[]): Promise<void> {
         writeResult({ manifest, directory }, json);
         break;
       }
-      case 'agent token':
-        writeResult(await issueAgentToken(workspacePath), json);
+      case 'agent token': {
+        const session = piSessionIdSchema.optional().safeParse(values['pi-session']);
+        if (!session.success) usage('--pi-session must be a Pi session UUID');
+        writeResult(await issueAgentToken(workspacePath, session.data), json);
         break;
+      }
+      case 'feedback submit': {
+        const [kind, id, ...extra] = required(path, 'Resource reference').split(':');
+        const session = piSessionIdSchema.safeParse(values['pi-session']);
+        if (!session.success) usage('--pi-session must be a Pi session UUID');
+        const revision = integerOption(values.revision, 'revision');
+        const resource = feedbackDraftSchema.shape.resource.safeParse({
+          kind, id,
+          ...(values.version === undefined ? {} : { versionId: values.version }),
+          ...(revision === undefined ? {} : { revision }),
+        });
+        if (extra.length || !resource.success) usage('Provide dataset:<id> with --version or pipeline:<id> or query:<id> with --revision');
+        const text = await readFile(resolve(required(values.file, '--file')), 'utf8');
+        const draft = feedbackDraftSchema.safeParse({ resource: resource.data, author: required(values.author, '--author'), text, anchor: values.anchor });
+        if (!draft.success) usage('Invalid feedback. Provide 1 to 8000 characters of text and an author.');
+        writeResult(await submitFeedback(workspacePath, session.data, draft.data), json);
+        break;
+      }
       case 'studio open':
         writeResult(await launchStudio(values.workspace), json);
         break;

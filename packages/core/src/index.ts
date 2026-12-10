@@ -7,6 +7,8 @@ import {
   profileSchema, qualityReportSchema, queryInputSchema, queryResultSchema, runSchema, savedQuerySchema, saveQuerySchema,
   startRunSchema, workspaceInputSchema,
 } from '@data-governor/protocol';
+import { feedbackDraftSchema, feedbackReadSchema, piSessionIdSchema } from '@data-governor/protocol/feedback';
+import type { FeedbackDraft } from '@data-governor/protocol/feedback';
 import type {
   AssetExportSource, AssetManifest, DatasetProfile, DatasetRef, DatasetVersion, ImportedAsset, ImportInput, PipelineInput,
   PipelineRevision, QualityReport, QueryInput, QueryResult, Run, SavedQuery, SaveQueryInput, StartRunInput, Workspace,
@@ -66,6 +68,28 @@ export class Catalog {
 
   async listContents(path: string): Promise<WorkspaceContents> {
     return this.#withWorkspace(path, false, session => session.contents());
+  }
+
+  async attachPiSession(path: string, sessionId: string) {
+    const id = validate(piSessionIdSchema.safeParse(sessionId), 'The Pi session ID must be a UUID.');
+    return this.#withWorkspace(path, false, session => session.attachPiSession(id));
+  }
+
+  async submitFeedback(path: string, sessionId: string, draft: FeedbackDraft) {
+    const id = validate(piSessionIdSchema.safeParse(sessionId), 'The Pi session ID must be a UUID.');
+    const input = validate(feedbackDraftSchema.safeParse(draft), 'Invalid feedback.');
+    return this.#withWorkspace(path, false, session => session.submitFeedback(id, input));
+  }
+
+  async feedbackInbox(path: string, sessionId: string) {
+    const id = validate(piSessionIdSchema.safeParse(sessionId), 'The Pi session ID must be a UUID.');
+    return this.#withWorkspace(path, false, session => session.feedbackInbox(id));
+  }
+
+  async markFeedbackRead(path: string, sessionId: string, feedbackId: string) {
+    const id = validate(piSessionIdSchema.safeParse(sessionId), 'The Pi session ID must be a UUID.');
+    const item = validate(feedbackReadSchema.shape.feedbackId.safeParse(feedbackId), 'The feedback ID must be a UUID.');
+    return this.#withWorkspace(path, false, session => session.markFeedbackRead(id, item.toLowerCase()));
   }
 
   async importDataset(input: ImportInput): Promise<DatasetVersion> {

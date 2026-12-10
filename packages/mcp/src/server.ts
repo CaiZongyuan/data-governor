@@ -1,26 +1,12 @@
-import { executeQuery, getDatasetProfile, getRun, getWorkspaceContents, runSavedQuery, studioAddress } from '@data-governor/client';
-import { AppError, assetManifestSchema, datasetRefSchema, pipelineRevisionSchema, queryInputSchema, runSchema, savedQuerySchema } from '@data-governor/protocol';
-import type { DatasetRef, DatasetVersion } from '@data-governor/protocol';
+import { executeQuery, getRun, getWorkspaceContents, inspectDataset, resourceLink, runSavedQuery } from '@data-governor/client';
+import { AppError, datasetRefSchema, queryInputSchema, runSchema, savedQuerySchema } from '@data-governor/protocol';
+import { exactResourceSchema } from '@data-governor/protocol/resource';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const pagination = queryInputSchema.pick({ limit: true, offset: true });
-
-const resourceReference = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('dataset'), id: datasetRefSchema.shape.datasetId, versionId: datasetRefSchema.shape.versionId }),
-  z.strictObject({ kind: z.literal('pipeline'), id: pipelineRevisionSchema.shape.id, revision: pipelineRevisionSchema.shape.revision }),
-  z.strictObject({ kind: z.literal('query'), id: savedQuerySchema.shape.id, revision: savedQuerySchema.shape.revision }),
-  z.strictObject({ kind: z.literal('run'), id: runSchema.shape.id }),
-  z.strictObject({ kind: z.literal('asset'), id: assetManifestSchema.shape.id }),
-]);
-
-function findVersion(versions: DatasetVersion[], { datasetId, versionId }: DatasetRef): DatasetVersion {
-  const version = versions.find(item => item.datasetId === datasetId.toLowerCase() && item.id === versionId.toLowerCase());
-  if (!version) throw new AppError('DATASET_VERSION_NOT_FOUND', 'The dataset version could not be found in this workspace.', 404);
-  return version;
-}
 
 async function toolResult(operation: () => Promise<Record<string, unknown>>): Promise<CallToolResult> {
   try {
@@ -51,11 +37,7 @@ export function createServer(workspacePath: string): McpServer {
     description: 'Inspect metadata and profile statistics for a committed Dataset Version. Requires both IDs from the catalog.',
     inputSchema: datasetRefSchema,
     annotations: readOnly,
-  }, dataset => toolResult(async () => {
-    const { datasets } = await getWorkspaceContents(workspacePath);
-    const version = findVersion(datasets, dataset);
-    return { version, profile: await getDatasetProfile(workspacePath, dataset) };
-  }));
+  }, dataset => toolResult(() => inspectDataset(workspacePath, dataset)));
 
   server.registerTool('query_sql', {
     description: 'Execute a single read-only SELECT or WITH against a fixed Dataset Version via the data view. Supports bound parameters and pagination.',
@@ -77,40 +59,9 @@ export function createServer(workspacePath: string): McpServer {
 
   server.registerTool('resource_link', {
     description: 'Resolve an existing catalog resource to its exact open-data URI and local Studio URL. Provide a versionId for datasets or a revision for Pipelines and Queries.',
-    inputSchema: z.strictObject({ resource: resourceReference }),
+    inputSchema: z.strictObject({ resource: exactResourceSchema }),
     annotations: readOnly,
-  }, ({ resource }) => toolResult(async () => {
-    const { kind } = resource;
-    const id = resource.id.toLowerCase();
-    const contents = await getWorkspaceContents(workspacePath);
-    const versionId = 'versionId' in resource ? resource.versionId.toLowerCase() : undefined;
-    const revision = 'revision' in resource ? resource.revision : undefined;
-    let exists: boolean;
-    switch (kind) {
-      case 'dataset':
-        findVersion(contents.datasets, { datasetId: id, versionId: resource.versionId });
-        exists = true;
-        break;
-      case 'pipeline':
-        exists = contents.pipelines.some(item => item.id === id && item.revision === revision);
-        break;
-      case 'query':
-        exists = contents.queries.some(item => item.id === id && item.revision === revision);
-        break;
-      case 'run':
-        exists = contents.runs.some(item => item.id === id);
-        break;
-      case 'asset':
-        exists = contents.exports.some(item => item.manifest.id === id) || contents.imports.some(item => item.assetId === id);
-        break;
-    }
-    if (!exists) throw new AppError('NOT_FOUND', 'The requested resource is absent from this workspace.', 404);
-    const uri = new URL(`open-data://workspace/${contents.workspace.id}/${kind}/${id}`);
-    if (versionId) uri.searchParams.set('version', versionId);
-    if (revision !== undefined) uri.searchParams.set('revision', String(revision));
-    const view = kind === 'query' ? 'queries' : `${kind}s`;
-    return { uri: uri.href, url: await studioAddress(contents.workspace.path, view, id, versionId, revision) };
-  }));
+  }, ({ resource }) => toolResult(() => resourceLink(workspacePath, resource)));
 
   return server;
 }
