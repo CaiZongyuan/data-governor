@@ -8,6 +8,18 @@ importers:
 
   .:
     devDependencies:
+      '@data-governor/asset':
+        specifier: workspace:*
+        version: link:packages/asset
+      '@data-governor/compute':
+        specifier: workspace:*
+        version: link:packages/compute
+      '@data-governor/core':
+        specifier: workspace:*
+        version: link:packages/core
+      '@data-governor/protocol':
+        specifier: workspace:*
+        version: link:packages/protocol
       '@duckdb/node-api':
         specifier: 1.4.5-r.1
         version: 1.4.5-r.1
@@ -20,6 +32,12 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+
+  packages/asset:
+    dependencies:
+      '@data-governor/protocol':
+        specifier: workspace:*
+        version: link:../protocol
 
   packages/cli:
     dependencies:

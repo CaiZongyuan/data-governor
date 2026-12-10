@@ -24,6 +24,8 @@ The script checks the file size, SHA-256, and DuckDB row count against the sourc
 
 The P1 CLI acceptance run imported the same file into a managed workspace, matched the recorded SHA-256, and queried its fixed version before and after a Daemon restart. Both queries returned 2,964,624 trips, and the Daemon reported a new instance ID. [CLI reproduction steps](../../README.md#windows-上运行)
 
+`pnpm verify:governance` runs P2 against the same locked sample. It selects January 2024 pickups with recorded, nonnegative trip distance, independently verifies two required fields, approves a derived Dataset, then reopens its saved Query. The Windows run committed 2,964,606 rows and matched the count from independent SQL on the original data. [Governance acceptance script](verify-governance.ts)
+
 | Verified component | Version or result |
 | --- | --- |
 | Windows | x64, build `10.0.26300` |

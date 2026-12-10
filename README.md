@@ -1,6 +1,6 @@
 # Data Governor
 
-本地运行的数据底座。P1 提供 Parquet 导入、固定版本 SQL 查询和 Daemon 重启后的复查能力。CLI 和 Client SDK 共享同一套协议。 [产品与实施计划](docs/data-governor.md)
+本地运行的数据底座。CLI 提供 Parquet 导入、固定版本 SQL 查询和 Daemon 重启后的复查能力。Core 提供 SQL 治理、质量验证、批准提交和 Asset 交付。 [产品与实施计划](docs/data-governor.md)
 
 ## Windows 上运行
 
@@ -30,6 +30,18 @@ pnpm lint
 pnpm typecheck
 pnpm test
 ```
+
+## P2 治理与交付
+
+通过 `@data-governor/core` 登记 Pipeline 和 Query 修订，授权运行固定输入，查看验证报告，再批准提交。`@data-governor/asset` 将已提交版本、固定 Query、质量证据和用途声明封装在本地目录中。接收者导入后，可用本地数据版本和保存的规则重新核对结果。
+
+```powershell
+pnpm verify:governance
+```
+
+此命令使用锁定的 NYC TLC 样本验证本地治理、提交与重开后查询。资产交付用具有明确再分发声明的合成夹具独立验收，覆盖重复导入、冲突和移除交付包后复核。Studio 审批界面和 Agent 接入 API 对应 P3。 [真实样本验收脚本](examples/nyc-taxi/verify-governance.ts) · [跨 Workspace 验收](tests/governance.test.ts)
+
+导出以 `manifest.json` 为提交标记。进程在写入清单前被强制结束时，接收端会拒绝该目录，操作者可以用新的目标路径重新导出。
 
 ## P0 基础依赖与参考版本
 
