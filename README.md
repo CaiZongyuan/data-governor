@@ -17,6 +17,12 @@ pnpm studio
 
 在 Daemon 重启后，用 `node packages/cli/src/cli.ts studio open` 获取新链接。`DG_HOME` 可指定单独的本地 Daemon 目录。
 
+### 创建 Dashboard
+
+在已有数据集的 Workspace 中打开 **交付 → Dashboard → 新建 Dashboard**。选择数据集和固定版本，在画布中添加表格、柱状图或折线图。在右侧配置字段与聚合，用筛选器或点击图表标记联动其他视图。
+
+可在 **Spec** 页查看和编辑支持的 Mosaic Spec。应用修改后点击 **保存 Dashboard**。每次保存生成一个修订，重新打开时恢复该修订的数据版本、布局和已保存的筛选。切换到新的 Dataset Version 需要在编辑器中显式选择。 [Dashboard 设计](docs/data-governor.md#10-studio-与资源编辑器) · [NYC Taxi 样本与复现](examples/nyc-taxi/README.md)
+
 ### 用三行合成数据完成试用
 
 在仓库根目录生成试用 Parquet。命令会输出可粘贴到 Studio 的绝对路径。
