@@ -1,1 +1,4 @@
 .references/
+.worktrees/
+node_modules/
+examples/nyc-taxi/data/
