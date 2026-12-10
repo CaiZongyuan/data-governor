@@ -1,0 +1,243 @@
+import { useState } from 'react';
+import { assetRightsSchema } from '@data-governor/protocol';
+import type { AssetManifest, ImportedAsset, QualityReport, QueryResult, SavedQuery } from '@data-governor/protocol';
+import type { AssetRelease } from '@data-governor/protocol/studio';
+import { request, studioRoutes } from '../api.ts';
+import type { WorkbenchProps } from '../api.ts';
+import {
+  Badge, Facts, Feedback, Heading, Loading, Panel, Report, ResultRows, Sheet, Table,
+  datasetLabel, referenceLabel, useAction, useResource,
+} from './shared.tsx';
+
+interface Verification {
+  manifest: AssetManifest;
+  local: ImportedAsset;
+  report: QualityReport;
+  result: QueryResult;
+}
+
+export function AssetsPage(props: WorkbenchProps) {
+  const { data, workspacePath, resourceId, revision, navigate, refresh } = props;
+  const exportQuery = useResource<SavedQuery>(studioRoutes.getQuery, workspacePath, 'queryId', revision ? resourceId : undefined, revision);
+  const [queryKey, setQueryKey] = useState(resourceId && revision ? `${resourceId}:${revision}` : '');
+  const [directory, setDirectory] = useState('');
+  const [receiving, setReceiving] = useState<ImportedAsset>();
+  const [releasing, setReleasing] = useState<AssetRelease>();
+  const [verification, setVerification] = useState<Verification>();
+  const [reviewing, setReviewing] = useState(false);
+  const { act, busy, error, clearError, mounted } = useAction();
+
+  const linkedQuery = exportQuery.value;
+  const queries = linkedQuery && !data.queries.some(item => keyOf(item) === keyOf(linkedQuery))
+    ? [...data.queries, linkedQuery] : data.queries;
+  const selected = queries.find(query => keyOf(query) === queryKey);
+  const reportFor = (query: SavedQuery) => data.runs.find(run => run.status === 'succeeded' && run.report?.passed && run.approvedBy &&
+    run.output?.datasetId === query.dataset.datasetId && run.output.id === query.dataset.versionId);
+  const ready = selected && reportFor(selected);
+  const assetId = revision ? undefined : resourceId;
+  const imported = receiving ?? data.imports.find(item => item.assetId === assetId);
+  const exported = releasing ?? data.exports.find(item => item.manifest.id === assetId);
+
+  function importAsset() {
+    void act(async () => {
+      const asset = await request<ImportedAsset>(studioRoutes.importAsset, { workspacePath, directory: directory.trim() });
+      if (mounted.current) {
+        if (imported?.assetId !== asset.assetId) setVerification(undefined);
+        setReceiving(asset);
+      }
+      await refresh();
+    });
+  }
+
+  function verifyAsset(assetId: string) {
+    void act(async () => {
+      setVerification(undefined);
+      const response = await request<Verification>(studioRoutes.verifyAsset, { workspacePath, assetId });
+      if (mounted.current) setVerification(response);
+    });
+  }
+
+  return <>
+    <Heading title="资产" description="导出固定的数据与查询，或在当前工作区导入并独立复核。" />
+    <Feedback error={error} status={busy ? '正在处理资产…' : undefined} />
+    <Panel title="准备交付包" actions={<button className="wb-button wb-primary" disabled={!ready || busy} onClick={() => setReviewing(true)}>
+      审核并批准导出
+    </button>}>
+      <div className="wb-body wb-fields">
+        {queries.length > 0 && <label className="wb-field">已保存查询
+          <select value={queryKey} onChange={event => setQueryKey(event.target.value)} disabled={busy}>
+            <option value="">选择查询修订</option>
+            {queryKey && !selected && <option value={queryKey}>指定查询修订</option>}
+            {queries.map(query => <option key={keyOf(query)} value={keyOf(query)}>
+              {query.name} · r{query.revision} · {referenceLabel(data.datasets, query.dataset)}
+            </option>)}
+          </select>
+        </label>}
+        {revision && resourceId && !exportQuery.value && !selected && <Loading error={exportQuery.error} retry={exportQuery.retry} />}
+        {!queries.length && <p className="wb-help">请先在 SQL 编辑器中保存引用已批准数据版本的查询。</p>}
+        {selected && !ready && <p className="wb-help" role="status">导出需要绑定通过质量校验并已获批准的数据版本。</p>}
+        {ready && <Facts facts={[
+          ['数据版本', ready.output ? <code>{datasetLabel(ready.output)}</code> : referenceLabel(data.datasets, selected.dataset)],
+          ['质量证据', <Badge tone="good">质量通过 · {ready.report?.results.length} 条规则</Badge>],
+          ['运行', <button className="wb-link" onClick={() => navigate('runs', ready.id)}><code>{ready.id}</code></button>],
+        ]} />}
+        {!queries.length && <div><button className="wb-button" onClick={() => navigate('queries')}>打开 SQL 编辑器</button></div>}
+      </div>
+    </Panel>
+    <Panel title="导入与复核" description="在当前工作区导入本地交付包。">
+      <form className="wb-body wb-inline-form" onSubmit={event => { event.preventDefault(); importAsset(); }}>
+        <label className="wb-field">交付包目录<input value={directory} onChange={event => setDirectory(event.target.value)} disabled={busy} required /></label>
+        <button className="wb-button" disabled={busy || !directory.trim()}>导入交付包</button>
+      </form>
+    </Panel>
+    {data.exports.length > 0 && <Panel title="已导出资产">
+      <Table label="已导出资产" columns={['交付包', '数据版本', '查询修订', '批准人']}>
+        {data.exports.map(item => <tr key={item.manifest.id}>
+          <th scope="row"><button className="wb-link" aria-label={`查看资产 ${item.manifest.id}`} disabled={busy}
+            onClick={() => { setReleasing(item); clearError(); }}><code>{item.manifest.id.slice(0, 8)}</code></button></th>
+          <td>{datasetLabel(item.manifest.data)}</td><td>{item.manifest.query.name} · r{item.manifest.query.revision}</td><td>{item.manifest.approvedBy}</td>
+        </tr>)}
+      </Table>
+    </Panel>}
+    {exported && <Panel title="已批准的交付包" actions={<Badge tone="good">已批准</Badge>}>
+      <div className="wb-body wb-fields">
+        <Facts facts={[
+          ['导出目录', <code>{exported.directory}</code>],
+          ...manifestFacts(exported.manifest),
+        ]} />
+      </div>
+      <ManifestEvidence manifest={exported.manifest} />
+    </Panel>}
+    {data.imports.length > 0 && <Panel title="已导入资产">
+      <Table label="已导入资产" columns={['交付包', '本地版本', '交付查询']}>
+        {data.imports.map(item => <tr key={item.assetId}>
+          <th scope="row"><button className="wb-link" aria-label={`查看导入资产 ${item.assetId}`} disabled={busy} onClick={() => {
+            if (imported?.assetId !== item.assetId) setVerification(undefined);
+            setReceiving(item);
+            clearError();
+          }}><code>{item.assetId.slice(0, 8)}</code></button></th>
+          <td>{datasetLabel(item.version)}</td><td>{item.query.name} · r{item.query.revision}</td>
+        </tr>)}
+      </Table>
+    </Panel>}
+    {imported && <Panel title="已导入的交付包" actions={<div className="wb-actions">
+      <button className="wb-button" disabled={busy} onClick={() => navigate('queries', imported.query.id, undefined, imported.query.revision)}>打开交付查询</button>
+      <button className="wb-button wb-primary" disabled={busy} onClick={() => verifyAsset(imported.assetId)}>重跑查询和检查</button>
+    </div>}>
+      <div className="wb-body"><Facts facts={[
+        ['交付包', <code>{imported.assetId}</code>],
+        ['本地数据版本', datasetLabel(imported.version)],
+        ['交付查询', `${imported.query.name} · r${imported.query.revision}`],
+      ]} /></div>
+    </Panel>}
+    {verification && <VerificationResult verification={verification} />}
+    {reviewing && selected && ready?.report && <ExportSheet workspacePath={workspacePath} query={selected} report={ready.report}
+      data={data} onClose={() => setReviewing(false)} onExport={asset => {
+        setReleasing(asset);
+        setReviewing(false);
+      }} refresh={refresh} />}
+  </>;
+}
+
+function keyOf(query: SavedQuery) {
+  return `${query.id}:${query.revision}`;
+}
+
+function manifestFacts(manifest: AssetManifest): Parameters<typeof Facts>[0]['facts'] {
+  return [
+    ['交付包', <code>{manifest.id}</code>],
+    ['交付数据版本', datasetLabel(manifest.data)],
+    ['数据 SHA-256', <code>{manifest.data.sha256}</code>],
+    ['查询修订', `${manifest.query.name} · r${manifest.query.revision}`],
+    ['来源运行', <code>{manifest.lineage.runId} · r{manifest.lineage.revision}</code>],
+    ['批准人', manifest.approvedBy],
+    ['数据来源', manifest.rights.source],
+    ['许可条款', manifest.rights.license],
+    ['再分发', '已授权'],
+  ];
+}
+
+function ManifestEvidence({ manifest }: { manifest: AssetManifest }) {
+  return <>
+    <details className="wb-details"><summary>交付包保留的质量报告</summary><Report report={manifest.report} /></details>
+    <details className="wb-details"><summary>交付质量规则</summary><pre>{JSON.stringify(manifest.contract, null, 2)}</pre></details>
+    <details className="wb-details"><summary>交付查询 SQL</summary><pre>{manifest.query.sql}</pre>
+      {manifest.query.parameters.length > 0 && <pre>{JSON.stringify(manifest.query.parameters, null, 2)}</pre>}
+    </details>
+  </>;
+}
+
+function reportsMatch(retained: QualityReport, local: QualityReport) {
+  if (retained.passed !== local.passed || retained.rowCount !== local.rowCount || retained.results.length !== local.results.length) return false;
+  const rules = new Map(local.results.map(rule => [rule.ruleId, rule]));
+  return retained.results.every(rule => {
+    const actual = rules.get(rule.ruleId);
+    return actual?.severity === rule.severity && actual.checked === rule.checked && actual.failed === rule.failed;
+  });
+}
+
+function VerificationResult({ verification }: { verification: Verification }) {
+  const { manifest, local, report, result } = verification;
+  const matches = reportsMatch(manifest.report, report);
+  return <>
+    <Panel title="独立复核" description={datasetLabel(local.version)}
+      actions={<Badge tone={matches ? 'good' : 'warn'}>{matches ? '与保留报告一致' : '与保留报告有差异'}</Badge>}>
+      <div className="wb-body"><Facts facts={manifestFacts(manifest)} /></div>
+      <div className="wb-evidence-title">本地质量报告</div>
+      <Report report={report} />
+      <ManifestEvidence manifest={manifest} />
+    </Panel>
+    <Panel title="本地查询结果" description={`${manifest.query.name} · r${manifest.query.revision}`}>
+      <ResultRows result={result} />
+      {result.hasMore && <p className="wb-body wb-help">显示前 {result.rows.length} 行。可打开交付查询查看其余页面。</p>}
+    </Panel>
+  </>;
+}
+
+function ExportSheet({ workspacePath, query, data, report, onClose, onExport, refresh }: Pick<WorkbenchProps, 'workspacePath' | 'data' | 'refresh'> & {
+  query: SavedQuery; report: QualityReport; onClose: () => void; onExport: (asset: AssetRelease) => void;
+}) {
+  const [directory, setDirectory] = useState('');
+  const [approver, setApprover] = useState('');
+  const [source, setSource] = useState('');
+  const [license, setLicense] = useState('');
+  const [allowed, setAllowed] = useState(false);
+  const { act, busy, error, mounted } = useAction();
+
+  function approve() {
+    void act(async () => {
+      const rights = assetRightsSchema.safeParse({ source, license, redistribution: allowed ? 'allowed' : undefined });
+      if (!rights.success) throw new Error('请填写来源及许可条款，并确认允许再分发。');
+      const asset = await request<AssetRelease>(studioRoutes.exportAsset, {
+        workspacePath, queryId: query.id, revision: query.revision, directory: directory.trim(), approvedBy: approver.trim(), rights: rights.data,
+      });
+      if (mounted.current) onExport(asset);
+      await refresh();
+    });
+  }
+
+  return <Sheet title="审核并批准导出" onClose={() => { if (!busy) onClose(); }}>
+    <form className="wb-sheet-form" onSubmit={event => { event.preventDefault(); approve(); }}>
+      <div className="wb-sheet-body wb-fields">
+        <Facts facts={[
+          ['查询修订', `${query.name} · r${query.revision}`],
+          ['数据版本', <code>{referenceLabel(data.datasets, query.dataset)}</code>],
+        ]} />
+        <details className="wb-details"><summary>查看查询 SQL</summary><pre>{query.sql}</pre>
+          {query.parameters.length > 0 && <pre>{JSON.stringify(query.parameters, null, 2)}</pre>}
+        </details>
+        <Report report={report} />
+        <label className="wb-field">导出目录<input autoFocus required value={directory} onChange={event => setDirectory(event.target.value)} disabled={busy} /></label>
+        <label className="wb-field">数据来源<input required value={source} onChange={event => setSource(event.target.value)} disabled={busy} /></label>
+        <label className="wb-field">许可条款<input required value={license} onChange={event => setLicense(event.target.value)} disabled={busy} /></label>
+        <label className="wb-field">批准人<input required maxLength={255} value={approver} onChange={event => setApprover(event.target.value)} disabled={busy} /></label>
+        <label className="wb-check"><input type="checkbox" required checked={allowed} onChange={event => setAllowed(event.target.checked)} disabled={busy} />所披露的条款允许再分发此数据</label>
+        <Feedback error={error} />
+      </div>
+      <footer className="wb-sheet-actions"><button type="button" className="wb-button" onClick={onClose} disabled={busy}>取消</button>
+        <button className="wb-button wb-primary" disabled={busy || !allowed || !source.trim() || !license.trim() || !directory.trim() || !approver.trim()}>
+          {busy ? '正在导出…' : '批准导出'}
+        </button></footer>
+    </form>
+  </Sheet>;
+}

@@ -1,0 +1,152 @@
+import { useState } from 'react';
+import { queryInputSchema, saveQuerySchema } from '@data-governor/protocol';
+import type { DatasetRef, Parameter, QueryResult, SavedQuery } from '@data-governor/protocol';
+import { request, routes, studioRoutes } from '../api.ts';
+import type { WorkbenchProps } from '../api.ts';
+import { SqlEditor } from './SqlEditor.tsx';
+import {
+  Badge, DatasetSelect, Feedback, Heading, Loading, Panel, ParameterField, ResultRows,
+  parseJson, readParameters, referenceLabel, sameParameters, useAction, useResource,
+} from './shared.tsx';
+
+const pageSize = 100;
+type QueryPlan = { dataset: DatasetRef } & (
+  { kind: 'saved'; queryId: string; revision: number } | { kind: 'draft'; sql: string; parameters: Parameter[] }
+);
+
+export function QueriesPage(props: WorkbenchProps) {
+  const [draftKey, setDraftKey] = useState(0);
+  const queryId = props.versionId ? undefined : props.resourceId;
+  const query = useResource<SavedQuery>(studioRoutes.getQuery, props.workspacePath, 'queryId', queryId, props.revision);
+  const openDraft = () => {
+    if (props.resourceId || props.versionId) props.navigate('queries');
+    else setDraftKey(key => key + 1);
+  };
+
+  return queryId && !query.value ? <>
+    <Heading title="SQL 编辑器" actions={<button className="wb-button" onClick={openDraft}>新建查询</button>} />
+    <Loading error={query.error} retry={query.retry} />
+  </> : <QueryEditor key={draftKey} {...props} initial={query.value} openDraft={openDraft} />;
+}
+
+function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, refresh, initial, openDraft }: WorkbenchProps & {
+  initial?: SavedQuery; openDraft: () => void;
+}) {
+  const preset = data.datasets.find(item => item.datasetId === resourceId && item.id === versionId);
+  const [saved, setSaved] = useState(initial);
+  const [name, setName] = useState(initial?.name ?? '');
+  const [selected, setSelected] = useState(initial?.dataset.versionId ?? preset?.id ?? '');
+  const [sql, setSql] = useState(initial?.sql ?? 'SELECT * FROM data');
+  const [parameters, setParameters] = useState(JSON.stringify(initial?.parameters ?? []));
+  const [execution, setExecution] = useState<{ plan: QueryPlan; result: QueryResult }>();
+  const [status, setStatus] = useState('');
+  const { act, busy, error, clearError, mounted } = useAction();
+
+  const selectedDataset = data.datasets.find(item => item.id === selected);
+  const dataset = selectedDataset ? { datasetId: selectedDataset.datasetId, versionId: selectedDataset.id }
+    : saved?.dataset.versionId === selected ? saved.dataset : undefined;
+  const parsedParameters = readParameters(parameters);
+  const matchesSaved = saved && dataset && parsedParameters && saved.dataset.datasetId === dataset.datasetId &&
+    saved.dataset.versionId === dataset.versionId && saved.sql === sql.trim() && sameParameters(saved.parameters, parsedParameters);
+  const dirty = !matchesSaved || saved?.name !== name.trim();
+  const revisions = data.queries.filter(item => item.id === saved?.id);
+  const newerRevision = revisions.some(item => saved && item.revision > saved.revision);
+  const datasetDescription = dataset ? `固定引用 ${referenceLabel(data.datasets, dataset)}` : '选择一个数据版本执行 SQL。';
+  const result = execution?.result;
+
+  function save() {
+    void act(async () => {
+      setStatus('');
+      if (!dataset) throw new Error('请选择查询绑定的数据版本。');
+      const definition = saveQuerySchema.safeParse({
+        id: saved?.id, expectedRevision: saved?.revision, name, dataset, sql, parameters: parseJson(parameters, 'SQL 参数'),
+      });
+      if (!definition.success) throw new Error('请填写查询名称和 SQL，并检查 SQL 参数数组。');
+      const response = await request<SavedQuery>(studioRoutes.saveQuery, { workspacePath, ...definition.data });
+      if (mounted.current) {
+        setSaved(response);
+        setStatus(`已保存查询 r${response.revision}。`);
+      }
+      await refresh();
+    });
+  }
+
+  async function executePage(plan: QueryPlan, offset: number) {
+    const page = { workspacePath, offset, limit: pageSize };
+    const result = plan.kind === 'saved'
+      ? await request<QueryResult>(studioRoutes.runSavedQuery, { ...page, queryId: plan.queryId, revision: plan.revision })
+      : await request<QueryResult>(routes.executeQuery, { ...page, ...plan.dataset, sql: plan.sql, parameters: plan.parameters });
+    if (mounted.current) setExecution({ plan, result });
+  }
+
+  function run() {
+    void act(async () => {
+      if (!dataset) throw new Error('请选择查询绑定的数据版本。');
+      if (saved && matchesSaved) {
+        await executePage({ kind: 'saved', dataset: saved.dataset, queryId: saved.id, revision: saved.revision }, 0);
+        return;
+      }
+      const draft = queryInputSchema.safeParse({ workspacePath, ...dataset, sql, parameters: parseJson(parameters, 'SQL 参数') });
+      if (!draft.success) throw new Error('请填写 SQL 并检查 SQL 参数数组。');
+      await executePage({ kind: 'draft', dataset, sql: draft.data.sql, parameters: draft.data.parameters }, 0);
+    });
+  }
+
+  function changePlan(update: (value: string) => void, value: string) {
+    update(value);
+    setExecution(undefined);
+    clearError();
+  }
+
+  return <>
+    <Heading title={saved?.name ?? 'SQL 编辑器'} description={datasetDescription} actions={<>
+      <button className="wb-button" disabled={busy || !dirty} onClick={save}>保存查询</button>
+      <button className="wb-button wb-primary" disabled={busy || !dataset} onClick={run}>运行查询</button>
+    </>} />
+    <Feedback error={error} status={busy ? '正在处理…' : status} />
+    {(data.queries.length > 0 || saved) && <div className="wb-toolbar">
+      {data.queries.length > 0 && <label className="wb-inline-field">已保存查询
+        <select value={saved ? `${saved.id}:${saved.revision}` : ''} disabled={busy} onChange={event => {
+          const query = data.queries.find(item => `${item.id}:${item.revision}` === event.target.value);
+          if (query) navigate('queries', query.id, undefined, query.revision);
+        }}>
+          <option value="" disabled>选择查询修订</option>
+          {saved && !revisions.some(item => item.revision === saved.revision) &&
+            <option value={`${saved.id}:${saved.revision}`}>{saved.name} · r{saved.revision}</option>}
+          {data.queries.map(query => <option key={`${query.id}:${query.revision}`} value={`${query.id}:${query.revision}`}>
+            {query.name} · r{query.revision} · {referenceLabel(data.datasets, query.dataset)}
+          </option>)}
+        </select>
+      </label>}
+      {saved && <button className="wb-button" disabled={busy} onClick={openDraft}>新建查询</button>}
+      {newerRevision && <button className="wb-button" disabled={busy} onClick={() => navigate('queries', saved?.id)}>打开最新修订</button>}
+      {saved && !dirty && <button className="wb-button" disabled={busy} onClick={() => navigate('assets', saved.id, undefined, saved.revision)}>从此查询导出</button>}
+    </div>}
+    <Panel title="SQL 编辑器" description="在 SQL 中使用 data 访问所选数据版本。"
+      actions={<Badge tone={dirty ? undefined : 'good'}>{dirty ? '查询草稿' : `已保存 r${saved?.revision}`}</Badge>}>
+      <div className="wb-body wb-query-fields">
+        <label className="wb-field">查询名称<input value={name} onChange={event => setName(event.target.value)} maxLength={255} disabled={busy} /></label>
+        <DatasetSelect datasets={data.datasets} label="数据版本" value={selected} onChange={id => changePlan(setSelected, id)} disabled={busy} />
+      </div>
+      <SqlEditor value={sql} label="查询 SQL" disabled={busy} onChange={value => changePlan(setSql, value)} />
+      <ParameterField value={parameters} onChange={value => changePlan(setParameters, value)} disabled={busy} />
+    </Panel>
+    <Panel title="查询结果" description={execution ? referenceLabel(data.datasets, execution.plan.dataset) : undefined}
+      actions={result && <Badge tone="good">执行完成</Badge>}>
+      {result ? <>
+        <ResultRows result={result} />
+        <footer className="wb-pagination">
+          <span role="status">{result.rows.length ? `第 ${result.offset + 1}–${result.offset + result.rows.length} 行` : `本页 0 行`}</span>
+          <div className="wb-actions">
+            <button className="wb-button" disabled={busy || !result.offset} onClick={() => {
+              if (execution) void act(() => executePage(execution.plan, Math.max(0, result.offset - result.limit)));
+            }}>上一页</button>
+            <button className="wb-button" disabled={busy || !result.hasMore} onClick={() => {
+              if (execution) void act(() => executePage(execution.plan, result.offset + result.limit));
+            }}>下一页</button>
+          </div>
+        </footer>
+      </> : <div className="wb-empty">运行 SQL 后查看结果。</div>}
+    </Panel>
+  </>;
+}
