@@ -58,6 +58,8 @@ node $cliPath catalog list --workspace $workspacePath --json
 
 Token 按 Workspace 校验，Daemon 重启后需重新签发。授权执行、批准提交、批准导出和导入 Asset 由 Studio 操作者会话完成。Agent 可以读取目录、查询、登记 Pipeline 草稿、查看 Run 和获取已批准的 Asset。 [共用 Skill](skills/open-data/SKILL.md)
 
+Codex 和其他 MCP 客户端可用 stdio 工具读取已授权的 Workspace、执行受限查询并生成固定版本链接。 [stdio MCP 启动与工具说明](docs/mcp.md)
+
 ## Windows 上运行
 
 使用 `.node-version` 中的 Node.js 24 版本及 `package.json` 中的 pnpm 版本。在仓库根目录安装依赖，然后创建 Workspace 并导入本地 Parquet。

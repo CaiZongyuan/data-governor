@@ -163,8 +163,8 @@ function connect(): Promise<Connection> {
 }
 
 function agentToken(): string | undefined {
-  const credential = process.env.DG_AGENT_TOKEN;
-  if (credential !== undefined && !credential.trim()) throw new AppError('UNAUTHORIZED', 'DG_AGENT_TOKEN is empty.', 401);
+  const credential = process.env.DG_AGENT_TOKEN?.trim();
+  if (credential === '') throw new AppError('UNAUTHORIZED', 'DG_AGENT_TOKEN is empty.', 401);
   return credential;
 }
 
@@ -173,6 +173,7 @@ async function getEndpoint(): Promise<Discovery> {
   if (restricted === undefined) return (await connect()).discovery;
   const discovery = await readDiscovery(runtimeDirectory());
   if (!discovery) throw new AppError('DAEMON_UNAVAILABLE', 'Start the daemon as a local operator before connecting an Agent.', 503);
+  if (restricted === discovery.token) throw new AppError('FORBIDDEN', 'DG_AGENT_TOKEN requires a workspace-scoped Agent token.', 403);
   return { ...discovery, token: restricted };
 }
 

@@ -420,7 +420,7 @@ Agent 用已有文件工具编辑 Manifest 和 SQL。`register` 校验 Schema、
 
 Open Artifacts 为 Codex 提供 stdio MCP 桥，将工具请求转给本地 Daemon 的 `/mcp`。Pi 扩展在 Pi 侧注册原生工具，经 Harness Kit 的私有 WebSocket 绑定会话和调用 Daemon。普通 CLI 通过鉴权 HTTP 调用同一套工具。资源打开、反馈回到原会话和自动唤醒取决于 Harness 提供的能力。 [Open Artifacts 接入调研](research/open-artifacts-integration.md)
 
-试用版先以 Codex 和 Pi 验证共同 CLI。随后交付通用 stdio MCP，首批工具覆盖目录、检查、受限查询、Run 状态和资源打开。产生原生交互需求时再做 Pi 扩展，验证会话绑定、资源打开和反馈投递。两种后续入口分别复用 Client SDK 和 Daemon 权限。
+试用版先以 Codex 和 Pi 验证共同 CLI。通用 stdio MCP 经 Client SDK 和 Daemon 提供 Workspace 目录、固定版本检查、受限查询、Run 状态和指向确切资源的 Studio 链接。产生原生交互需求时再做 Pi 扩展，验证会话绑定、资源打开和反馈投递。 [stdio MCP 启动与工具说明](mcp.md)
 
 试用版资源可在本地浏览器单独打开。后续 iframe 嵌入使用显式允许的 origin、短期资源限定令牌、只读默认权限及 frame CSP。
 
