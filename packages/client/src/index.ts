@@ -1,0 +1,210 @@
+import { spawn } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
+import { dirname, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { loopback, readDiscovery, runtimeDirectory } from '@data-governor/daemon/discovery';
+import type { Discovery } from '@data-governor/daemon/discovery';
+import {
+  AppError,
+  datasetVersionSchema,
+  errorSchema,
+  healthSchema,
+  importInputSchema,
+  queryInputSchema,
+  queryResultSchema,
+  routes,
+  workspaceInputSchema,
+  workspaceSchema,
+} from '@data-governor/protocol';
+import type { DatasetVersion, Health, ImportInput, QueryInput, QueryResult, Workspace } from '@data-governor/protocol';
+
+interface Schema<T> {
+  safeParse(value: unknown): { success: true; data: T } | { success: false };
+}
+
+interface Connection {
+  discovery: Discovery;
+  health: Health;
+}
+
+const probeTimeout = 1_000;
+const startupTimeout = 15_000;
+const shutdownTimeout = 60_000;
+const operationTimeout = 120_000;
+const pollInterval = 100;
+const starts = new Map<string, Promise<Connection>>();
+
+class DaemonTransportError extends AppError {
+  constructor(timedOut: boolean) {
+    super(
+      timedOut ? 'DAEMON_TIMEOUT' : 'DAEMON_UNAVAILABLE',
+      timedOut ? 'The daemon request timed out.' : 'The daemon connection was interrupted.',
+      timedOut ? 504 : 503,
+    );
+  }
+}
+
+function parseInput<T>(schema: Schema<T>, input: unknown): T {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw new AppError('INVALID_INPUT', 'The request does not match the API schema.', 422);
+  return parsed.data;
+}
+
+function invalidResponse(): AppError {
+  return new AppError('INVALID_DAEMON_RESPONSE', 'The daemon sent a response outside the API schema.', 502);
+}
+
+async function request(
+  endpoint: Discovery,
+  method: 'GET' | 'POST',
+  path: string,
+  timeout: number,
+  input?: unknown,
+): Promise<{ status: number; body: unknown }> {
+  const body = input === undefined ? undefined : JSON.stringify(input);
+  const headers: Record<string, string> = { Authorization: `Bearer ${endpoint.token}`, Accept: 'application/json' };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    headers['Content-Length'] = String(Buffer.byteLength(body));
+  }
+
+  const signal = AbortSignal.timeout(timeout);
+  let response: { status: number; text: string };
+  try {
+    response = await new Promise((resolve, reject) => {
+      const outgoing = httpRequest({ hostname: loopback, port: endpoint.port, method, path, headers, signal, agent: false });
+      outgoing.once('error', reject);
+      outgoing.once('response', incoming => {
+        incoming.setEncoding('utf8');
+        let text = '';
+        incoming.on('data', chunk => { text += chunk; });
+        incoming.once('error', reject);
+        incoming.once('end', () => resolve({ status: incoming.statusCode ?? 0, text }));
+      });
+      outgoing.end(body);
+    });
+  } catch {
+    throw new DaemonTransportError(signal.aborted);
+  }
+
+  if (response.status === 204 && response.text === '') return { status: 204, body: undefined };
+
+  let value: unknown;
+  try {
+    value = JSON.parse(response.text);
+  } catch {
+    throw invalidResponse();
+  }
+  if (response.status < 200 || response.status >= 300) {
+    const parsed = errorSchema.safeParse(value);
+    if (!parsed.success) throw invalidResponse();
+    const error = parsed.data;
+    throw Object.assign(new AppError(error.code, error.message, response.status, error.retryable), error);
+  }
+  return { status: response.status, body: value };
+}
+
+async function probe(directory: string): Promise<Connection | null> {
+  const discovery = await readDiscovery(directory);
+  if (!discovery) return null;
+  try {
+    const response = await request(discovery, 'GET', routes.health, probeTimeout);
+    const parsed = healthSchema.safeParse(response.body);
+    if (response.status !== 200 || !parsed.success) return null;
+    const health = parsed.data;
+    return health.instanceId === discovery.instanceId && health.pid === discovery.pid ? { discovery, health } : null;
+  } catch (error) {
+    if (error instanceof AppError) return null;
+    throw error;
+  }
+}
+
+async function startConnection(directory: string): Promise<Connection> {
+  const deadline = performance.now() + startupTimeout;
+  let child: ReturnType<typeof spawn> | undefined;
+  let spawnFailed = false;
+
+  while (performance.now() < deadline) {
+    const connection = await probe(directory);
+    if (connection) return connection;
+    if (spawnFailed || (child?.exitCode != null && child.exitCode !== 0)) {
+      throw new AppError('DAEMON_START_FAILED', 'The daemon process exited before it became ready.', 503);
+    }
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      const entry = fileURLToPath(import.meta.resolve('@data-governor/daemon/main'));
+      child = spawn(process.execPath, [entry], {
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore',
+        env: { ...process.env, DG_HOME: dirname(directory) },
+      });
+      child.once('error', () => { spawnFailed = true; });
+      child.unref();
+    }
+    await delay(pollInterval);
+  }
+  throw new AppError('DAEMON_START_TIMEOUT', 'The daemon did not become ready in time.', 504, true);
+}
+
+function connect(): Promise<Connection> {
+  const directory = runtimeDirectory();
+  const existing = starts.get(directory);
+  if (existing) return existing;
+  const start = startConnection(directory).finally(() => starts.delete(directory));
+  starts.set(directory, start);
+  return start;
+}
+
+export async function startDaemon(): Promise<Health> {
+  return (await connect()).health;
+}
+
+export async function statusDaemon(): Promise<Health | null> {
+  return (await probe(runtimeDirectory()))?.health ?? null;
+}
+
+export async function stopDaemon(): Promise<boolean> {
+  const directory = runtimeDirectory();
+  const connection = await probe(directory);
+  if (!connection) return false;
+
+  const { discovery } = connection;
+  const response = await request(discovery, 'POST', routes.stop, probeTimeout);
+  if (response.status !== 204) throw invalidResponse();
+
+  const deadline = performance.now() + shutdownTimeout;
+  while (performance.now() < deadline) {
+    const current = await readDiscovery(directory);
+    if (current?.instanceId !== discovery.instanceId) return true;
+    await delay(pollInterval);
+  }
+  throw new AppError('DAEMON_STOP_TIMEOUT', 'The daemon did not finish shutting down in time.', 504, true);
+}
+
+async function post<T>(path: string, input: unknown, schema: Schema<T>): Promise<T> {
+  const { discovery } = await connect();
+  const { body } = await request(discovery, 'POST', path, operationTimeout, input);
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw invalidResponse();
+  return parsed.data;
+}
+
+export async function createWorkspace(path: string): Promise<Workspace> {
+  const input = parseInput(workspaceInputSchema, { path });
+  return post(routes.createWorkspace, { path: resolve(input.path) }, workspaceSchema);
+}
+
+export async function importDataset(input: ImportInput): Promise<DatasetVersion> {
+  const parsed = parseInput(importInputSchema, input);
+  return post(routes.importDataset, {
+    ...parsed,
+    workspacePath: resolve(parsed.workspacePath),
+    sourcePath: resolve(parsed.sourcePath),
+  }, datasetVersionSchema);
+}
+
+export async function executeQuery(input: QueryInput): Promise<QueryResult> {
+  const parsed = parseInput(queryInputSchema, input);
+  return post(routes.executeQuery, { ...parsed, workspacePath: resolve(parsed.workspacePath) }, queryResultSchema);
+}

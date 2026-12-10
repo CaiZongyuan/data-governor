@@ -1,0 +1,18 @@
+{
+  "name": "@data-governor/daemon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./discovery": "./src/discovery.ts",
+    "./main": "./src/main.ts"
+  },
+  "dependencies": {
+    "@data-governor/compute": "workspace:*",
+    "@data-governor/core": "workspace:*",
+    "@data-governor/protocol": "workspace:*",
+    "@hono/node-server": "1.19.19",
+    "hono": "4.13.24",
+    "zod": "4.6.7"
+  }
+}

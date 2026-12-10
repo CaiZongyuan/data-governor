@@ -1,0 +1,11 @@
+{
+  "name": "@data-governor/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@data-governor/daemon": "workspace:*",
+    "@data-governor/protocol": "workspace:*"
+  }
+}
