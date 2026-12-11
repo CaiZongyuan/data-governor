@@ -3,4 +3,7 @@
 node_modules/
 apps/studio/dist/
 apps/desktop/dist/
+apps/docs/.generated/
+apps/docs/.dist/
+apps/docs/.cache/
 examples/nyc-taxi/data/

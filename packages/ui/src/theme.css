@@ -1,0 +1,52 @@
+@theme inline {
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+  --color-background: var(--surface);
+  --color-foreground: var(--text);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--surface);
+  --color-secondary: var(--surface-subtle);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--surface-subtle);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--accent-soft);
+  --color-accent-foreground: var(--accent);
+  --color-border: var(--border);
+  --color-input: var(--border-strong);
+  --color-ring: var(--accent);
+  --color-destructive: var(--danger);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+}
+
+:root {
+  color-scheme: light;
+  --bg: #fff;
+  --surface: #fff;
+  --surface-subtle: #f7f7f7;
+  --sidebar: #fafafa;
+  --text: #161616;
+  --muted: #5f5e5b;
+  --border: #e5e3e1;
+  --border-strong: #d5d3d1;
+  --brand: #d97757;
+  --accent: #8f422c;
+  --accent-soft: #fbefe9;
+  --accent-border: #efd9d0;
+  --link: #184f95;
+  --primary: #161616;
+  --good: #276347;
+  --good-bg: #eaf2ec;
+  --warn: #785221;
+  --warn-bg: #fbf1df;
+  --danger: #a12823;
+  --radius: 8px;
+  --font: Inter, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace;
+}

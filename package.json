@@ -15,7 +15,11 @@
     "desktop": "pnpm desktop:package && pnpm --filter @data-governor/desktop start",
     "desktop:package": "pnpm --filter @data-governor/studio build && pnpm --filter @data-governor/desktop package:win",
     "desktop:smoke": "pnpm --filter @data-governor/desktop smoke:win",
-    "build": "pnpm typecheck && pnpm --filter @data-governor/studio build"
+    "build": "pnpm typecheck && pnpm --filter @data-governor/studio build",
+    "docs:dev": "pnpm --filter @data-governor/docs dev",
+    "docs:build": "pnpm --filter @data-governor/docs build",
+    "docs:preview": "pnpm --filter @data-governor/docs preview",
+    "docs:check": "pnpm --filter @data-governor/docs check"
   },
   "devDependencies": {
     "@data-governor/asset": "workspace:*",

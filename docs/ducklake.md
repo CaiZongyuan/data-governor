@@ -1,10 +1,10 @@
-# Managed DuckLake tables on Windows
+# 在 Windows 上配置 DuckLake 托管表
 
-On Windows x64, the operator can enable the signed DuckLake extension for DuckDB `v1.4.5` and opt individual Pipeline outputs into managed tables. The Daemon owns the local DuckLake catalog and data directory under the Workspace writer lock. Parquet is the default for imports and Pipeline outputs. [Windows compatibility evidence](research/p5-07-ducklake-windows.md)
+在 Windows x64 上启用 DuckDB `v1.4.5` 的签名 DuckLake 扩展，将指定 Pipeline 的候选输出批准为托管表。Daemon 在 Workspace 写入锁下管理本地 DuckLake 目录和数据目录。导入和 Pipeline 输出默认使用 Parquet。 [Windows 兼容性验证](research/p5-07-ducklake-windows.md)
 
-## Enable the extension
+## 启用扩展
 
-From the repository root in PowerShell, unpack the pinned artifact into a directory under the current user's local app data. Keep the verified binary at that location while the Daemon is running. The adapter checks the SHA-256 of the unpacked file and DuckDB checks its signature on load.
+在仓库根目录用 PowerShell 将固定版本的扩展解压到当前用户的本地应用数据目录。Daemon 运行期间保留该文件及其路径。适配器核对解压文件的 SHA-256，DuckDB 在加载时校验签名。
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -33,11 +33,11 @@ $env:DG_DUCKLAKE_EXTENSION = $duckLakeExtension
 node $cliPath daemon start --json
 ```
 
-The environment variable takes effect when the Daemon starts. To disable managed writes, stop the Daemon, clear `$env:DG_DUCKLAKE_EXTENSION`, and restart it. Published data remains available through its immutable Parquet copy even while the adapter is off. Restart with the extension enabled to reconcile a pending managed approval.
+环境变量在 Daemon 启动时生效。要关闭托管写入，停止 Daemon，清除 `$env:DG_DUCKLAKE_EXTENSION` 后重新启动。已发布的数据仍可通过固定的 Parquet 副本读取。要恢复待确认的托管提交，启用扩展并重启 Daemon。
 
-## Approve a managed output
+## 批准托管输出
 
-Use a local Parquet file with a non-null `id` column. The catalog assigns an independent Dataset identity to a `new` output. The manifest may also target an `existing` Dataset when the result represents the same logical dataset.
+准备含非空 `id` 列的本地 Parquet 文件。`new` 输出会获得独立的 Dataset 标识。输出和原 Dataset 具有同一业务含义和记录粒度时，也可以指定 `existing` Dataset。
 
 ```powershell
 $workspacePath = 'D:\data\ducklake-workspace'
@@ -56,17 +56,17 @@ node $cliPath resource register $pipelinePath --workspace $workspacePath --json
 node $cliPath studio open --workspace $workspacePath
 ```
 
-Open the one-time Studio URL, select the registered Pipeline revision and authorize its Run. Review the quality report and approve the candidate. `catalog list --workspace <path> --json` shows the committed version, including `backing.catalogId`, `backing.schema`, `backing.table` and the exact decimal string `backing.snapshotId`. The Dataset and Version IDs continue to identify pinned data in SQL and Dashboards. Asset exports deliver an independent Parquet file that can be verified in another Workspace.
+打开一次性 Studio 链接，选择已登记的 Pipeline 修订并授权运行。审阅质量报告后批准候选。`catalog list --workspace <path> --json` 会显示已提交版本，包括 `backing.catalogId`、`backing.schema`、`backing.table` 和以十进制字符串表示的 `backing.snapshotId`。SQL 和 Dashboard 仍用 Dataset 与版本 ID 引用固定数据。导出的 Asset 包含独立的 Parquet，可在另一 Workspace 复核。
 
-After a Dataset has a managed head, subsequent Pipeline revisions targeting it must also choose `storage = 'ducklake'`. Each approved candidate replaces the whole logical table contents. Replacements require the same column names, order and DuckDB types. To restore earlier contents, register a Pipeline with that Version as its pinned input, select the managed Dataset as the existing output, and approve the new Run. Earlier versions keep their original snapshot pins.
+某个 Dataset 的当前版本成为托管表后，后续以它为目标的 Pipeline 修订也需设置 `storage = 'ducklake'`。每次批准会替换整张逻辑表，列名、列顺序和 DuckDB 类型必须一致。要恢复较早的数据，以该版本为固定输入登记 Pipeline，选择现有托管 Dataset 为输出，再批准新的 Run。历史版本保留原来的快照引用。
 
-## Recovery and acceptance
+## 恢复与验证
 
-The Daemon records the approval intent before writing to DuckLake. DuckLake commits the table and the Run marker together. The Daemon verifies and materializes the marked snapshot, then publishes the Dataset Version and successful Run in one SQLite transaction. When a Workspace reopens with the adapter enabled, an intact catalog with no commit returns the Run to review. A verified native commit publishes the same snapshot once. Inconclusive evidence leaves the intent pending and blocks managed approvals until it can be verified.
+Daemon 写入 DuckLake 前会记录提交意图。DuckLake 一起提交表与 Run 标记。Daemon 核对该快照并将其物化，在同一个 SQLite 事务中发布 Dataset Version 并完成 Run。启用扩展后重新打开 Workspace 时，目录完整且还未提交的 Run 会回到待审状态。已验证的原生提交只发布一次相同的快照。证据不足时，提交意图保持待确认，相关托管批准等待核验。
 
-Keep the managed catalog, native data and Workspace files together. Orphan removal and snapshot expiration are unavailable on this Windows build because the cleanup dry run reported live files as deletion candidates. [Windows cleanup result](research/p5-07-ducklake-windows.md#reopen-and-windows-limitations)
+将托管目录、原生数据和 Workspace 文件一起保留。当前 Windows 构建未启用孤立文件清理与快照过期，因为清理试运行将正在使用的文件列为删除候选。 [Windows 清理验证](research/p5-07-ducklake-windows.md#reopen-and-windows-limitations)
 
-Run the Windows acceptance tests using the same verified artifact. The tests exercise the production Daemon and CLI, terminate separate approval processes before and after native commit, and verify migration, exact snapshot reads, recovery, SQL, Arrow, and Asset export.
+用同一个已验证的扩展运行 Windows 验收测试。测试使用实际 Daemon 和 CLI，在原生提交前后终止独立审批进程，检查迁移、精确快照读取、恢复、SQL、Arrow 和 Asset 导出。
 
 ```powershell
 $env:DG_TEST_DUCKLAKE_EXTENSION = $duckLakeExtension

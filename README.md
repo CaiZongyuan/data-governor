@@ -2,6 +2,8 @@
 
 本地运行的数据底座。Studio 提供数据目录、SQL 编辑、治理审批与 Asset 复核。CLI 可按固定版本查询、登记草稿、读取 Run 和获取已批准资产。 [产品与实施计划](docs/data-governor.md)
 
+用户指南从[运行 Studio](docs/guides/studio.md)或[用 CLI 查询](docs/guides/cli-start.md)开始。文档站含产品角色图、架构请求图、治理泳道和对象关系图。安装依赖后运行 `pnpm docs:dev` 预览。 [文档站构建与发布](apps/docs/README.md)
+
 ## 打开 Studio
 
 在 Windows 的仓库根目录运行以下命令。打开终端给出的一次性链接，浏览器会建立当前 Daemon 的本地操作者会话。

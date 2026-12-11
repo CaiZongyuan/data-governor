@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DuckDBInstance, quotedString } from '@duckdb/node-api';
 import { exportAsset, importAsset, readAsset } from '@data-governor/asset';
 import { profileDataset, runQuery, transformDataset, verifyDataset } from '@data-governor/compute';
 import { Catalog } from '@data-governor/core';
 import { AppError } from '@data-governor/protocol';
 import type { PipelineInput, Run } from '@data-governor/protocol';
+import { writeSample } from '../examples/synthetic/create-parquet.ts';
+import { sample } from '../examples/synthetic/fixture.ts';
 
 const compute = { profileDataset, runQuery, transformDataset, verifyDataset };
 
@@ -23,19 +24,6 @@ async function waitForResult(catalog: Catalog, workspacePath: string, id: string
   throw new Error(`Run ${id} did not finish`);
 }
 
-async function fixture(path: string): Promise<void> {
-  const engine = await DuckDBInstance.create(':memory:');
-  const session = await engine.connect();
-  try {
-    await session.run(`COPY (
-      SELECT * FROM (VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, NULL)) AS sample(id, label)
-    ) TO ${quotedString(path.replaceAll('\\', '/'))} (FORMAT PARQUET)`);
-  } finally {
-    session.closeSync();
-    engine.closeSync();
-  }
-}
-
 test('governance keeps failed and stale candidates private, and a recipient independently verifies an Asset', { timeout: 45_000 }, async () => {
   const temp = resolve(tmpdir());
   const root = await mkdtemp(join(temp, 'data-governor-p2-'));
@@ -45,7 +33,7 @@ test('governance keeps failed and stale candidates private, and a recipient inde
   const directory = join(root, 'asset');
   let catalog = new Catalog(compute);
   try {
-    await fixture(source);
+    await writeSample(source);
     await catalog.createWorkspace(producer);
     await catalog.createWorkspace(receiver);
     const v1 = await catalog.importDataset({ workspacePath: producer, sourcePath: source, name: 'Example' });
@@ -53,11 +41,11 @@ test('governance keeps failed and stale candidates private, and a recipient inde
     const input: PipelineInput = {
       name: 'Normalize', input: ref, output: { kind: 'existing', datasetId: v1.datasetId },
       sql: 'SELECT * FROM data',
-      contract: [{ id: 'label-required', kind: 'not-null', column: 'label', severity: 'error' }],
+      contract: [...sample.contract],
     };
     const r1 = await catalog.registerPipeline(producer, input);
     const r2 = await catalog.registerPipeline(producer, {
-      ...input, id: r1.id, expectedRevision: r1.revision, sql: 'SELECT * FROM data WHERE label IS NOT NULL',
+      ...input, id: r1.id, expectedRevision: r1.revision, sql: sample.transform,
     });
 
     const failed = await catalog.startRun(producer, { pipelineId: r1.id, revision: r1.revision, authorizedBy: 'operator', idempotencyKey: 'failed' });
@@ -82,10 +70,10 @@ test('governance keeps failed and stale candidates private, and a recipient inde
     assert.equal((await catalog.getRun(producer, stale.id)).status, 'conflicted');
 
     const raw = await catalog.resolveDatasetVersion(producer, ref.datasetId, ref.versionId);
-    assert.equal((await profileDataset(raw.filePath)).rowCount, 4);
+    assert.equal((await profileDataset(raw.filePath)).rowCount, 3);
     const query = await catalog.saveQuery(producer, {
       name: 'Fixed query', dataset: { datasetId: committed.output.datasetId, versionId: committed.output.id },
-      sql: 'SELECT label FROM data WHERE id >= ? ORDER BY id', parameters: [2],
+      sql: sample.query,
     });
     const manifest = await exportAsset(catalog, {
       workspacePath: producer, directory, queryId: query.id, revision: query.revision, approvedBy: 'publisher',
@@ -117,7 +105,7 @@ test('governance keeps failed and stale candidates private, and a recipient inde
     const check = await verifyDataset({ filePath: importedFile.filePath, contract: receipt.manifest.contract });
     assert.deepEqual(check, manifest.report);
     const result = await runQuery({ filePath: importedFile.filePath, sql: importedQuery.sql, parameters: importedQuery.parameters, limit: 10, offset: 0 });
-    assert.deepEqual(result.rows, [['b'], ['c']]);
+    assert.deepEqual(result.rows, [['a'], ['c']]);
   } finally {
     catalog.close();
     assert.equal(dirname(root), temp);

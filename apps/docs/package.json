@@ -1,0 +1,34 @@
+{
+  "name": "@data-governor/docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/project.ts && rspress dev",
+    "build": "node scripts/project.ts && rspress build",
+    "preview": "rspress preview",
+    "check": "tsc --noEmit && tsx --test src/views.test.tsx && pnpm build && node scripts/verify.ts"
+  },
+  "dependencies": {
+    "@data-governor/ui": "workspace:*",
+    "@rspress/core": "2.0.18",
+    "@ui-sdk/core": "0.1.0-beta.24",
+    "@ui-sdk/react": "0.1.0-beta.24",
+    "@xyflow/react": "13.0.3",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/jsdom": "21.1.7",
+    "@types/node": "24.19.4",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "jsdom": "26.1.0",
+    "mdast-util-from-markdown": "2.0.2",
+    "parse5": "7.3.0",
+    "tailwindcss": "4.3.5",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3"
+  }
+}

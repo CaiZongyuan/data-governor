@@ -40,6 +40,10 @@ Data Governor 帮助分析师和研究者治理数据，并交付接收者可以
 
 保存的分析定义，包括查询、参数和数据引用。固定引用 **Dataset Version** 的 **Query** 可在同一份数据上重跑。
 
+**Dashboard**
+
+围绕一个固定 **Dataset Version** 保存的可视化分析，包括布局、图表和筛选状态。
+
 **Asset**
 
 可交付给另一 **Workspace** 的数据包，携带稳定的包身份、固定的 **Dataset Version**、来源与许可、质量规则与报告，以及可重跑的 **Query**。
