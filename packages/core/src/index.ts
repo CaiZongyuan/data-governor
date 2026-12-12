@@ -238,12 +238,12 @@ export class Catalog {
       this.#queryVersion(session, normalizeRef({ datasetId, versionId }), query, runLocal));
   }
 
-  async #queryVersion(session: WorkspaceSession, ref: DatasetRef, query: Pick<QueryInput, 'sql' | 'parameters' | 'limit' | 'offset'>,
+  async #queryVersion(session: WorkspaceSession, ref: DatasetRef, { inputs, ...query }: Pick<QueryInput, 'inputs' | 'sql' | 'parameters' | 'limit' | 'offset'>,
     runLocal?: CatalogCompute['runQuery']): Promise<QueryResult> {
     const version = session.datasetVersionMetadata(ref);
     const store = this.#compute.s3Storage;
     const nativeQuery = this.#compute.queryS3;
-    if (version.backing?.kind === 's3' && version.backing.immutable === 'write-once' && store && nativeQuery) {
+    if (!inputs?.length && version.backing?.kind === 's3' && version.backing.immutable === 'write-once' && store && nativeQuery) {
       const object = await store.check(version.backing, version.bytes);
       const source = store.native(object);
       const page = source && await nativeQuery(source, { ...query, signal: this.#shutdown.signal });
@@ -253,8 +253,8 @@ export class Catalog {
       }
     }
     if (!runLocal) throw computeUnavailable();
-    const { filePath } = await session.resolveDatasetVersion(ref.datasetId, ref.versionId);
-    return queryResultSchema.parse(await runLocal({ filePath, ...query }));
+    const files = await session.resolveDatasetFiles(ref, inputs, this.#shutdown.signal);
+    return queryResultSchema.parse(await runLocal({ ...query, ...files }));
   }
 
   async listDashboards(workspacePath: string): Promise<SavedDashboard[]> {
@@ -279,6 +279,9 @@ export class Catalog {
     const selected = validate(savedQuerySchema.shape.revision.safeParse(revision), 'Invalid Query revision.');
     return this.#withWorkspace(workspacePath, false, async session => {
       const query = session.getSavedQuery(id.toLowerCase(), selected);
+      if (query.inputs?.length) {
+        throw new AppError('ASSET_QUERY_REQUIRES_SINGLE_INPUT', 'Save a Query on the approved joined output before exporting this Asset.', 409);
+      }
       const run = session.runs.forOutput(query.dataset.versionId);
       if (run?.status !== 'succeeded' || !run.report?.passed || !run.approvedBy ||
           run.output?.datasetId !== query.dataset.datasetId || run.output.id !== query.dataset.versionId) {
@@ -290,7 +293,7 @@ export class Catalog {
       const profile = profileSchema.parse(await this.#compute.profileDataset(filePath));
       return {
         version, filePath, schema: profile.columns.map(({ name, type }) => ({ name, type })),
-        lineage: { runId: run.id, pipelineId: run.pipelineId, revision: run.revision, input: run.input },
+        lineage: { runId: run.id, pipelineId: run.pipelineId, revision: run.revision, input: run.input, ...(run.inputs && { inputs: run.inputs }) },
         contract: pipeline.contract, report: run.report, query,
       };
     });

@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { relative, resolve } from 'node:path';
 import { apiPrefix, AppError, pythonRoutes, routes } from '@data-governor/protocol';
 import { dashboardRoutes } from '@data-governor/protocol/dashboard';
+import { learnRoutes } from '@data-governor/protocol/learn';
 import { feedbackRoutes } from '@data-governor/protocol/feedback';
 import { sourceRoutes } from '@data-governor/protocol/sources';
 import { studioRoutes } from '@data-governor/protocol/studio';
@@ -15,10 +16,12 @@ const operatorOnly = new Set<string>([
   sourceRoutes.approveLocalHttp, ...Object.values(pythonRoutes),
 ]);
 const studioOnly = new Set<string>([
+  ...Object.values(learnRoutes),
   studioRoutes.startRun, studioRoutes.approveRun, studioRoutes.cancelRun, studioRoutes.exportAsset, studioRoutes.importAsset,
   ...Object.values(dashboardRoutes),
 ]);
 const agentPosts = new Set<string>([
+  learnRoutes.state, learnRoutes.act,
   routes.executeQuery, studioRoutes.contents, studioRoutes.profile, studioRoutes.registerPipeline, studioRoutes.getPipeline,
   studioRoutes.getRun, studioRoutes.getQuery, studioRoutes.runSavedQuery, studioRoutes.verifyAsset, studioRoutes.downloadAsset,
   feedbackRoutes.attach, feedbackRoutes.inbox, feedbackRoutes.read,

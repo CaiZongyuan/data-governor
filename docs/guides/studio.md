@@ -13,6 +13,8 @@ pnpm studio
 
 打开终端给出的一次性链接。浏览器会建立当前 Daemon 的本地操作者会话。Daemon 重启后，在仓库根目录运行 `pnpm dev studio open` 获取新链接。
 
+想从一份真实业务问题入手，可以在工作区入口的学习中心开始[北辰零售实训](northstar.md)。Studio 会准备独立的教学工作区和练习数据。
+
 ## 导入样本
 
 在仓库根目录另开一个 PowerShell 窗口，生成合成 Parquet。

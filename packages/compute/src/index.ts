@@ -3,6 +3,7 @@ import type { Parameter, QueryResult } from '@data-governor/protocol';
 import { JsonDuckDBValueConverter } from '@duckdb/node-api';
 import type { DuckDBConnection, DuckDBResult } from '@duckdb/node-api';
 import { bindParameters, invalidStatement, prepareSelect, withDataset } from './runtime.ts';
+import type { DatasetFiles } from './runtime.ts';
 import { startsWithSelectOrWith } from './sql.ts';
 
 export { profileDataset, verifyDataset } from './quality.ts';
@@ -77,7 +78,7 @@ export async function queryConnection(connection: DuckDBConnection, input: ReadQ
   }
 }
 
-export async function runQuery(input: ReadQuery & { filePath: string }): Promise<QueryResult> {
+export async function runQuery(input: ReadQuery & DatasetFiles): Promise<QueryResult> {
   try {
     return await withDataset(input, connection => queryConnection(connection, input));
   } catch (error) {

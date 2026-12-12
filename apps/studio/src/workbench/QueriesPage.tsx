@@ -2,10 +2,11 @@ import { Button } from '@ui-sdk/react/button';
 import { Input } from '@ui-sdk/react/input';
 import { useState } from 'react';
 import { queryInputSchema, saveQuerySchema } from '@data-governor/protocol';
-import type { DatasetRef, Parameter, QueryResult, SavedQuery } from '@data-governor/protocol';
+import type { DatasetRef, NamedInput, Parameter, QueryResult, SavedQuery } from '@data-governor/protocol';
 import { request, routes, studioRoutes } from '../api.ts';
 import type { WorkbenchProps } from '../api.ts';
 import { SqlEditor } from './SqlEditor.tsx';
+import { NamedInputs, readInputs } from './NamedInputs.tsx';
 import {
   Badge, DatasetSelect, Feedback, Heading, Loading, Panel, ParameterField, ResultRows,
   parseJson, readParameters, referenceLabel, sameParameters, useAction, useResource,
@@ -13,7 +14,7 @@ import {
 
 const pageSize = 100;
 type QueryPlan = { dataset: DatasetRef } & (
-  { kind: 'saved'; queryId: string; revision: number } | { kind: 'draft'; sql: string; parameters: Parameter[] }
+  { kind: 'saved'; queryId: string; revision: number } | { kind: 'draft'; sql: string; inputs?: NamedInput[]; parameters: Parameter[] }
 );
 
 export function QueriesPage(props: WorkbenchProps) {
@@ -38,6 +39,7 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
   const [saved, setSaved] = useState(initial);
   const [name, setName] = useState(initial?.name ?? '');
   const [selected, setSelected] = useState(initial?.dataset.versionId ?? preset?.id ?? '');
+  const [inputs, setInputs] = useState(initial?.inputs ?? []);
   const [sql, setSql] = useState(initial?.sql ?? 'SELECT * FROM data');
   const [parameters, setParameters] = useState(JSON.stringify(initial?.parameters ?? []));
   const [execution, setExecution] = useState<{ plan: QueryPlan; result: QueryResult }>();
@@ -49,6 +51,7 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
     : saved?.dataset.versionId === selected ? saved.dataset : undefined;
   const parsedParameters = readParameters(parameters);
   const matchesSaved = saved && dataset && parsedParameters && saved.dataset.datasetId === dataset.datasetId &&
+    JSON.stringify(saved.inputs ?? []) === JSON.stringify(inputs) &&
     saved.dataset.versionId === dataset.versionId && saved.sql === sql.trim() && sameParameters(saved.parameters, parsedParameters);
   const dirty = !matchesSaved || saved?.name !== name.trim();
   const revisions = data.queries.filter(item => item.id === saved?.id);
@@ -61,7 +64,7 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
       setStatus('');
       if (!dataset) throw new Error('请选择查询绑定的数据版本。');
       const definition = saveQuerySchema.safeParse({
-        id: saved?.id, expectedRevision: saved?.revision, name, dataset, sql, parameters: parseJson(parameters, 'SQL 参数'),
+        id: saved?.id, expectedRevision: saved?.revision, name, dataset, inputs: readInputs(inputs), sql, parameters: parseJson(parameters, 'SQL 参数'),
       });
       if (!definition.success) throw new Error('请填写查询名称和 SQL，并检查 SQL 参数数组。');
       const response = await request<SavedQuery>(studioRoutes.saveQuery, { workspacePath, ...definition.data });
@@ -77,7 +80,7 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
     const page = { workspacePath, offset, limit: pageSize };
     const result = plan.kind === 'saved'
       ? await request<QueryResult>(studioRoutes.runSavedQuery, { ...page, queryId: plan.queryId, revision: plan.revision })
-      : await request<QueryResult>(routes.executeQuery, { ...page, ...plan.dataset, sql: plan.sql, parameters: plan.parameters });
+      : await request<QueryResult>(routes.executeQuery, { ...page, ...plan.dataset, inputs: plan.inputs, sql: plan.sql, parameters: plan.parameters });
     if (mounted.current) setExecution({ plan, result });
   }
 
@@ -88,13 +91,13 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
         await executePage({ kind: 'saved', dataset: saved.dataset, queryId: saved.id, revision: saved.revision }, 0);
         return;
       }
-      const draft = queryInputSchema.safeParse({ workspacePath, ...dataset, sql, parameters: parseJson(parameters, 'SQL 参数') });
+      const draft = queryInputSchema.safeParse({ workspacePath, ...dataset, inputs: readInputs(inputs), sql, parameters: parseJson(parameters, 'SQL 参数') });
       if (!draft.success) throw new Error('请填写 SQL 并检查 SQL 参数数组。');
-      await executePage({ kind: 'draft', dataset, sql: draft.data.sql, parameters: draft.data.parameters }, 0);
+      await executePage({ kind: 'draft', dataset, inputs: draft.data.inputs, sql: draft.data.sql, parameters: draft.data.parameters }, 0);
     });
   }
 
-  function changePlan(update: (value: string) => void, value: string) {
+  function changePlan<Value>(update: (value: Value) => void, value: Value) {
     update(value);
     setExecution(undefined);
     clearError();
@@ -122,7 +125,7 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
       </label>}
       {saved && <Button className="wb-button" disabled={busy} onClick={openDraft}>新建查询</Button>}
       {newerRevision && <Button className="wb-button" disabled={busy} onClick={() => navigate('queries', saved?.id)}>打开最新修订</Button>}
-      {saved && !dirty && <Button className="wb-button" disabled={busy} onClick={() => navigate('assets', saved.id, undefined, saved.revision)}>从此查询导出</Button>}
+      {saved && !dirty && !inputs.length && <Button className="wb-button" disabled={busy} onClick={() => navigate('assets', saved.id, undefined, saved.revision)}>从此查询导出</Button>}
     </div>}
     <Panel title="SQL 编辑器" description="在 SQL 中使用 data 访问所选数据版本。"
       actions={<Badge tone={dirty ? undefined : 'good'}>{dirty ? '查询草稿' : `已保存 r${saved?.revision}`}</Badge>}>
@@ -130,6 +133,7 @@ function QueryEditor({ workspacePath, data, resourceId, versionId, navigate, ref
         <label className="wb-field">查询名称<Input value={name} onValueChange={setName} maxLength={255} disabled={busy} /></label>
         <DatasetSelect datasets={data.datasets} label="数据版本" value={selected} onChange={id => changePlan(setSelected, id)} disabled={busy} />
       </div>
+      <NamedInputs datasets={data.datasets} inputs={inputs} onChange={value => changePlan(setInputs, value)} disabled={busy} />
       <SqlEditor value={sql} label="查询 SQL" disabled={busy} onChange={value => changePlan(setSql, value)} />
       <ParameterField value={parameters} onChange={value => changePlan(setParameters, value)} disabled={busy} />
     </Panel>

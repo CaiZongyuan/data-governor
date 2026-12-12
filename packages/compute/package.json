@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./northstar": "./src/northstar.ts",
     "./sources": "./src/sources/index.ts"
   },
   "dependencies": {

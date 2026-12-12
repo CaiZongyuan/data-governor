@@ -32,7 +32,8 @@ export async function runDaemon(
       const token = randomBytes(32).toString('hex');
       const inFlight = new Set<Promise<void>>();
       let host = '';
-      const app = createApp({ health, token, authority: () => host, catalog, runQuery: dependencies.runQuery, shutdown, inFlight, workspaceHistory });
+      const app = createApp({ health, token, authority: () => host, catalog, runQuery: dependencies.runQuery, shutdown, inFlight, workspaceHistory,
+        learningDirectory: join(directory, '..', 'Northstar') });
       const server = createAdaptorServer({
         fetch: app.fetch,
         hostname: loopback,

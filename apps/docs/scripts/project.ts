@@ -3,6 +3,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { publicPages } from '../public-manifest.ts';
 import { appRoot, generatedRoot, repoRoot, sourceUrl } from '../site.ts';
+import { chapterGuide, courseIndex } from './northstar.ts';
 
 const sourceRoutes = new Map(publicPages.flatMap(({ source, route }) => source ? [[source, route]] : []));
 const readmeRoutes = new Map([['#打开-studio', '/docs/studio/']]);
@@ -46,8 +47,8 @@ async function rewriteLinks(body: string, source: string): Promise<string> {
 
 const routes = new Set<string>();
 const outputs = new Map<string, string>();
-for (const { route, title, source, view } of publicPages) {
-  if (!/^\/(?:[a-z0-9-]+\/)*$/.test(route) || routes.has(route) || Boolean(source) === Boolean(view)) {
+for (const { route, title, source, view, chapter } of publicPages) {
+  if (!/^\/(?:[a-z0-9-]+\/)*$/.test(route) || routes.has(route) || [source, view, chapter].filter(Boolean).length !== 1) {
     throw new Error(`Invalid or duplicate public page: ${route}`);
   }
   routes.add(route);
@@ -59,12 +60,15 @@ for (const { route, title, source, view } of publicPages) {
     const entry = relative(folder, file).replaceAll('\\', '/');
     const sources = ['DocsHome', 'Architecture', 'Workflow', 'Domain'].includes(view) ? ` sourceRoot={${JSON.stringify(sourceUrl('') ?? '')}}` : '';
     outputs.set(resolve(folder, 'index.mdx'), `---\n${options.join('\n')}\n---\nimport { ${view} } from '${entry}'\n\n<div className="rp-not-doc"><${view}${sources} /></div>\n`);
+  } else if (chapter) {
+    outputs.set(resolve(folder, 'index.md'), `---\n${options.join('\n')}\n---\n\n${chapterGuide(chapter, title)}\n`);
   } else if (source) {
     if (forbiddenSources.test(source)) throw new Error(`Private source in manifest: ${source}`);
     const body = await readFile(resolve(repoRoot, source), 'utf8');
     const url = sourceUrl(source);
     const footer = url ? `\n[在仓库查看 Markdown](${url})\n` : '';
-    outputs.set(resolve(folder, 'index.md'), `---\n${options.join('\n')}\n---\n\n${await rewriteLinks(body.trimEnd(), source)}\n${footer}`);
+    const chapters = route === '/docs/learn/' ? courseIndex() : '';
+    outputs.set(resolve(folder, 'index.md'), `---\n${options.join('\n')}\n---\n\n${await rewriteLinks(body.trimEnd(), source)}\n${chapters}${footer}`);
   }
 }
 

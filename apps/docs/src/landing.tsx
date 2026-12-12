@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@data
 import { Icon } from '@data-governor/ui/icon';
 import { Link, ViewTabs } from './parts.tsx';
 import { StudioPreview } from './studio-preview.tsx';
+import { DataField } from './data-field.tsx';
 
 const approvedRows = sample.rows.filter(([, label]) => label !== null);
 
@@ -51,19 +52,31 @@ const demo = [
 export function Landing() {
   return (
     <main className="dg-landing dg-site">
-      <div className="dg-wrap">
-        <section className="dg-hero">
-          <h1>在本地治理数据，<br />交付可复核的结果</h1>
-          <p>Data Governor 把数据目录、SQL、质量检查、人工审批和交付放进同一个 Workspace。接收方拿到固定数据、查询与证据，可以独立重跑。</p>
+      <section className="dg-hero">
+          <DataField />
+          <h1>Data Governor</h1>
+          <p>你和 Agent 共用的本地数据工作台。<br />从查询、清洗到交付，每个版本都能独立复核。</p>
           <div className="dg-actions">
-            <Button size="lg" render={<Link to="/docs/studio/" />}>Windows 快速上手 <Icon name="arrow-right" data-icon="inline-end" /></Button>
-            <Button size="lg" variant="outline" render={<Link to="/docs/" />}>探索系统设计 <Icon name="workflow" data-icon="inline-end" /></Button>
+            <Button size="lg" render={<Link to="/docs/studio/" />}>开始使用 <Icon name="arrow-right" data-icon="inline-end" /></Button>
+            <Button size="lg" variant="outline" render={<Link to="/docs/agent/" />}><Icon name="terminal" data-icon="inline-start" />接入 Agent</Button>
           </div>
-        </section>
+      </section>
+      <div className="dg-wrap">
         <StudioPreview />
 
+        <section className="landing-section split-section">
+          <div className="landing-section-heading"><h2>月报差了 124 万，钱去哪了？</h2>
+            <p>在 Studio 接手北辰零售的两份三月月报。用 20 章实操追查重复订单、取消和跨月退款，交付一份能独立复核的对账表。</p>
+            <Button render={<Link to="/docs/learn/" />}>进入实训 <Icon name="arrow-right" /></Button>
+          </div>
+          <dl className="integration-list">
+            <div><dt>销售月报 · 订单上报</dt><dd>¥12,800,000.00</dd></div>
+            <div><dt>财务月报 · 净销售额</dt><dd>¥11,560,000.00</dd></div>
+          </dl>
+        </section>
+
         <section className="landing-section" id="workflow">
-          <div className="landing-section-heading"><h2>看一份数据如何走到交付</h2><p>从含缺失值的 Parquet 开始，检查候选、批准版本，再在接收方复跑。</p></div>
+          <div className="landing-section-heading"><h2>三行数据，一次完整交付</h2><p>追踪一个缺失值，看看接收方最终拿到哪两行数据。</p></div>
           <div className="dg-demo" aria-label="合成数据演示">
           <ViewTabs label="合成交付步骤" initial="import" items={demo.map((step) => ({
             ...step, content: <div className="dg-demo-panel">{step.content}</div>,
@@ -73,7 +86,7 @@ export function Landing() {
         </section>
 
         <section className="landing-section" id="capabilities">
-          <div className="landing-section-heading"><h2>用固定版本把工作接起来</h2><p>数据接入、分析和执行各自保留可以核对的输入与结果。</p></div>
+          <div className="landing-section-heading"><h2>从数据源到分析结果</h2></div>
           <div className="landing-cards">
             <Card><CardHeader><Icon name="database" /><CardTitle>从文件或只读来源建立目录</CardTitle><CardDescription>导入本地 Parquet、HTTP Parquet 或只读 PostgreSQL。私有 S3 可按对象版本固定引用。</CardDescription></CardHeader><CardContent><Link to="/docs/remote-sources/">HTTP 和 PostgreSQL →</Link><Link to="/docs/s3/">私有 S3 →</Link></CardContent></Card>
             <Card><CardHeader><Icon name="workflow" /><CardTitle>执行逻辑与审批分别记录</CardTitle><CardDescription>登记 SQL 或经操作者准备的 Python 脚本，按修订运行。质量证据和批准记录随版本保留。</CardDescription></CardHeader><CardContent><Link to="/docs/workflow/">治理与审批 →</Link><Link to="/docs/python/">Python 执行器 →</Link></CardContent></Card>
@@ -82,7 +95,7 @@ export function Landing() {
         </section>
 
         <section className="landing-section split-section" id="agent">
-          <div className="landing-section-heading"><h2>在 Agent 中读取，在 Studio 中批准</h2><p>Agent 拿到明确的 Workspace 和版本引用。操作者在工作台审阅候选、决定何时发布，并可把反馈交给绑定的 Pi 会话。</p><Link to="/docs/agent/">为 Agent 签发凭据 →</Link></div>
+          <div className="landing-section-heading"><h2>让 Agent 起草，由你批准</h2><p>授权 Agent 查询指定版本、起草治理流程。在 Studio 检查质量报告，决定何时提交。</p><Link to="/docs/agent/">为 Agent 签发凭据 →</Link></div>
           <dl className="integration-list">
             <div><dt><Icon name="terminal" /> CLI / open-data Skill</dt><dd>列目录、查询固定版本、登记 Pipeline 草稿和收取已批准的 Asset。 <Link to="/docs/cli/">命令参考 →</Link></dd></div>
             <div><dt><Icon name="code" /> stdio MCP</dt><dd>给 MCP 客户端提供作用域明确的数据读取和固定版本深链。 <Link to="/docs/mcp/">MCP 接入 →</Link></dd></div>

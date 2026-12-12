@@ -2,6 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { Input } from '@ui-sdk/react/input';
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { PipelineRevision, Run } from '@data-governor/protocol';
+import { inputFacts } from './NamedInputs.tsx';
 import { request, studioRoutes } from '../api.ts';
 import type { WorkbenchProps } from '../api.ts';
 import {
@@ -156,7 +157,7 @@ function RunEvidence({ run, data }: { run: Run; data: WorkbenchProps['data'] }) 
   const targetName = target?.name ?? (pipeline?.output.kind === 'new' ? pipeline.output.name : run.targetDatasetId);
   return <Facts facts={[
     ['流程修订', <code>{pipeline?.name ?? run.pipelineId} @ r{run.revision}</code>],
-    ['输入版本', <code>{referenceLabel(data.datasets, run.input)}</code>],
+    ...inputFacts(data.datasets, run),
     ['输出目标', targetName],
     ['授权时目标版本', run.targetVersionId ? <code>{referenceLabel(data.datasets, { datasetId: run.targetDatasetId, versionId: run.targetVersionId })}</code> : '新数据版本'],
     ['授权人', run.authorizedBy],

@@ -29,24 +29,38 @@
   color-scheme: light;
   --bg: #fff;
   --surface: #fff;
-  --surface-subtle: #f7f7f7;
+  --surface-subtle: #f4f4f5;
   --sidebar: #fafafa;
-  --text: #161616;
-  --muted: #5f5e5b;
-  --border: #e5e3e1;
-  --border-strong: #d5d3d1;
-  --brand: #d97757;
-  --accent: #8f422c;
-  --accent-soft: #fbefe9;
-  --accent-border: #efd9d0;
-  --link: #184f95;
-  --primary: #161616;
-  --good: #276347;
-  --good-bg: #eaf2ec;
-  --warn: #785221;
-  --warn-bg: #fbf1df;
-  --danger: #a12823;
+  --text: #18181b;
+  --muted: #606068;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --brand: #1e6af1;
+  --accent: #1a52d2;
+  --accent-soft: #eef5ff;
+  --accent-border: #d3e4ff;
+  --link: #1855c8;
+  --primary: #27272b;
+  --good: #0a743c;
+  --good-bg: #e9f8ef;
+  --warn: #885100;
+  --warn-bg: #fff4dc;
+  --danger: #be2637;
+  --shadow-panel: 0 1px 2px #18181b08, 0 4px 12px #18181b05;
+  --shadow-raised: 0 1px 2px #18181b0d, 0 5px 12px #18181b0a, 0 16px 28px #18181b0a;
+  --shadow-button: inset 0 1px 1px #ffffff35, 0 1px 2px #18181b21, 0 3px 5px -2px #18181b26;
   --radius: 8px;
   --font: Inter, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace;
+}
+
+@layer components {
+  .group\/button.bg-primary { box-shadow: var(--shadow-button); }
+  .group\/button.border-border { box-shadow: 0 1px 2px #18181b0d; }
+  .group\/button { transition-duration: 150ms; }
+  .group\/button:active:not(:disabled) { box-shadow: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group\/button { transition: none; }
 }

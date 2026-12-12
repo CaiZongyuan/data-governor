@@ -9,7 +9,7 @@ import type { CatalogCompute, ManagedTables } from './compute.ts';
 import { transaction } from './database.ts';
 import type { WorkspaceSession } from './workspace.ts';
 
-type RunCatalog = Pick<WorkspaceSession, 'workspace' | 'getPipeline' | 'currentVersion' | 'datasetVersionMetadata' | 'resolveDatasetVersion' | 'insertDatasetVersion'>;
+type RunCatalog = Pick<WorkspaceSession, 'workspace' | 'getPipeline' | 'currentVersion' | 'datasetVersionMetadata' | 'resolveDatasetFiles' | 'insertDatasetVersion'>;
 type ApprovalIntent = DuckLakeCommit & { candidateBytes: number; approvedBy: string };
 type Fingerprint = Pick<DatasetVersion, 'sha256' | 'bytes'>;
 
@@ -88,6 +88,7 @@ export class RunStore {
     requireTargetStorage(head, pipeline.output);
     const run: Run = {
       id: randomUUID(), pipelineId: pipeline.id, revision: pipeline.revision, input: pipeline.input,
+      ...(pipeline.inputs && { inputs: pipeline.inputs }),
       targetDatasetId, targetVersionId: head?.id ?? null,
       authorizedBy: input.authorizedBy, createdAt: new Date().toISOString(), status: 'running',
     };
@@ -183,13 +184,13 @@ export class RunStore {
     let run = initial;
     try {
       signal.throwIfAborted();
-      const { filePath } = await this.#catalog.resolveDatasetVersion(run.input.datasetId, run.input.versionId);
+      const files = await this.#catalog.resolveDatasetFiles(run.input, run.inputs, signal);
       signal.throwIfAborted();
       const outputPath = this.#storage.stagedParquetPath(candidateId);
       if (run.python) {
         const provenance = run.python;
         await compute.python!.execute({
-          workspace: this.#catalog.workspace, runId: run.id, filePath, outputPath, provenance, signal,
+          workspace: this.#catalog.workspace, runId: run.id, filePath: files.filePath, outputPath, provenance, signal,
           record: evidence => {
             const current = this.get(run.id);
             run = { ...current, python: { ...current.python!, ...evidence } };
@@ -197,7 +198,7 @@ export class RunStore {
           },
         });
       } else {
-        await compute.transformDataset!({ filePath, outputPath, sql: pipeline.sql!, parameters: pipeline.parameters!, signal });
+        await compute.transformDataset!({ ...files, outputPath, sql: pipeline.sql!, parameters: pipeline.parameters!, signal });
       }
       signal.throwIfAborted();
       run = { ...run, status: 'validating' };

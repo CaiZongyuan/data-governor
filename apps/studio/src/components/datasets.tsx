@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { DatasetProfile, DatasetVersion, QueryInput, QueryResult } from '@data-governor/protocol';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
 import { request, routes, studioRoutes } from '@/api';
@@ -83,10 +83,17 @@ function Profile({ workspacePath, datasetId, versionId }: { workspacePath: strin
   if (error) return <ErrorNotice error={error} action={<Button variant="outline" size="sm" onClick={retry}>重试</Button>} />;
   if (!data) return <Busy>正在分析数据列…</Busy>;
   return <>
-    <p className="sample-toolbar"><strong>{formatNumber(data.rowCount)} 行</strong></p>
+    <dl className="profile-summary">
+      <div><dt>数据行数</dt><dd>{formatNumber(data.rowCount)}</dd></div>
+      <div><dt>字段数</dt><dd>{formatNumber(data.columns.length)}</dd></div>
+      <div><dt>存在缺失的字段</dt><dd>{formatNumber(data.columns.filter(column => column.missing > 0).length)}</dd></div>
+    </dl>
     <DataTable columns={['字段', '类型', '缺失值', '缺失率', '不同值']} rows={data.columns.map(column => [
       <code>{column.name}</code>, <code>{column.type}</code>,
-      formatNumber(column.missing), data.rowCount ? `${(100 * column.missing / data.rowCount).toFixed(2)}%` : '—',
+      formatNumber(column.missing), data.rowCount ? <span className="missing-rate">
+        <meter aria-hidden="true" min={0} max={data.rowCount} value={column.missing} />
+        {(100 * column.missing / data.rowCount).toFixed(2)}%
+      </span> : '—',
       formatNumber(column.distinct),
     ])} />
   </>;
@@ -107,7 +114,6 @@ export function DatasetPage({ location, groups, data, onImport }: {
 function SelectedDataset({ version, versions, data }: { version: DatasetVersion; versions: DatasetVersion[]; data: WorkspaceContents }) {
   const run = data.runs.find(item => item.output?.id === version.id);
   const asset = data.imports.find(item => item.version.id === version.id);
-  const input = data.datasets.find(item => item.id === run?.input.versionId);
   const workspacePath = data.workspace.path;
   const latest = versions[0];
   const tabs = [['overview', '概览'], ['schema', '列'], ['preview', '示例数据'], ['profile', 'Profile'],
@@ -159,7 +165,12 @@ function SelectedDataset({ version, versions, data }: { version: DatasetVersion;
       <TabsContent value="lineage" className="table-detail"><dl>
         {run && <><dt>运行</dt><dd><ResourceLink className="text-link" to={{ view: 'runs', resourceId: run.id }}>{run.id}</ResourceLink></dd>
           <dt>治理流程</dt><dd><ResourceLink className="text-link" to={{ view: 'pipelines', resourceId: run.pipelineId, revision: run.revision }}>r{run.revision} · {run.pipelineId}</ResourceLink></dd>
-          <dt>输入版本</dt><dd>{input ? <ResourceLink className="text-link" to={datasetLink(input)}>{input.name} · v{input.version}</ResourceLink> : run.input.versionId}</dd></>}
+          {[{ alias: 'data', ...run.input }, ...run.inputs ?? []].map(source => {
+            const input = data.datasets.find(item => item.id === source.versionId);
+            return <Fragment key={source.alias}><dt>输入版本 · {source.alias}</dt><dd>{input
+              ? <ResourceLink className="text-link" to={datasetLink(input)}>{input.name} · v{input.version}</ResourceLink>
+              : source.versionId}</dd></Fragment>;
+          })}</>}
         {asset && <><dt>已导入资产</dt><dd><ResourceLink className="text-link" to={{ view: 'assets', resourceId: asset.assetId }}>{asset.assetId}</ResourceLink></dd></>}
         {!run && !asset && <><dt>本地 Parquet</dt><dd>{version.sourcePath}</dd></>}
         <dt>数据版本</dt><dd>{version.name} · v{version.version}</dd>

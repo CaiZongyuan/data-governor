@@ -12,6 +12,11 @@ import { exportAsset } from '@data-governor/asset';
 import { profileDataset, runQuery, transformDataset, verifyDataset } from '@data-governor/compute';
 import { Catalog } from '@data-governor/core';
 import { errorSchema } from '@data-governor/protocol';
+import { learnRoutes } from '@data-governor/protocol/learn';
+import type { LearningState } from '@data-governor/protocol/learn';
+import { lessons } from '@data-governor/protocol/lessons';
+import { exercises } from '@data-governor/protocol/northstar';
+import { studioRoutes } from '@data-governor/protocol/studio';
 import { DuckDBInstance, quotedString } from '@duckdb/node-api';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -81,7 +86,7 @@ async function createFixture(root: string, workspacePath: string, otherPath: str
   }
 }
 
-test('stdio MCP uses the running Daemon and preserves fixed references and Workspace permissions', { timeout: 60_000 }, async () => {
+test('stdio MCP uses the running Daemon and preserves fixed references and Workspace permissions', { timeout: 90_000 }, async context => {
   const temp = resolve(tmpdir());
   const root = await mkdtemp(join(temp, 'data-governor-mcp-'));
   const workspacePath = join(root, 'granted workspace');
@@ -125,9 +130,19 @@ test('stdio MCP uses the running Daemon and preserves fixed references and Works
     assert.equal(client.getServerVersion()?.name, 'data-governor');
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(tool => tool.name).sort(), [
-      'catalog_list', 'dataset_inspect', 'query_saved', 'query_sql', 'resource_link', 'run_status',
+      'catalog_list', 'dataset_inspect', 'learn_feedback', 'learn_practice', 'learn_status',
+      'query_saved', 'query_sql', 'resource_link', 'run_status',
     ]);
-    assert.ok(tools.every(tool => tool.annotations?.readOnlyHint && tool.inputSchema.type === 'object'));
+    for (const tool of tools) {
+      assert.equal(tool.inputSchema.type, 'object');
+      assert.equal(tool.annotations?.readOnlyHint, !['learn_feedback', 'learn_practice'].includes(tool.name));
+    }
+    assert.deepEqual(tools.find(tool => tool.name === 'learn_feedback')?.inputSchema.required, ['chapter', 'revision', 'feedback']);
+    assert.deepEqual(tools.find(tool => tool.name === 'learn_practice')?.inputSchema.required, ['chapter', 'revision']);
+    assert.equal((await call('learn_status', { workspacePath: otherPath })).isError, true);
+    assert.equal((await call('learn_feedback', { chapter: 1, revision: 1, feedback: ' ' })).isError, true);
+    assert.equal((await call('learn_practice', { chapter: 1, revision: 1, action: 'approve' })).isError, true);
+    assert.equal((await call('learn_practice', { chapter: 1, revision: 1, workspacePath: otherPath })).isError, true);
     assert.deepEqual(tools.find(tool => tool.name === 'query_sql')?.inputSchema.required, ['datasetId', 'versionId', 'sql']);
 
     const catalog = await call('catalog_list');
@@ -180,6 +195,69 @@ test('stdio MCP uses the running Daemon and preserves fixed references and Works
     const wrong = await connect(otherPath, token);
     expectError(await wrong.call('catalog_list'), 'FORBIDDEN');
     expectError(await wrong.call('resource_link', { resource: exactReferences[0] }), 'FORBIDDEN');
+    expectError(await wrong.call('learn_status'), 'FORBIDDEN');
+    expectError(await call('learn_status'), 'NOT_FOUND');
+
+    await context.test('Studio controls coaching, delegation and draft handoff in a Mini Workspace', async () => {
+      const launch = new URL((await cliCall('studio', 'open', '--workspace', workspacePath)).url);
+      const ticket = new URLSearchParams(launch.hash.slice(1)).get('ticket');
+      assert.ok(ticket);
+      const headers: Record<string, string> = { Origin: launch.origin, 'Content-Type': 'application/json' };
+      async function post(path: string, body: unknown) {
+        const response = await fetch(new URL(path, launch.origin), {
+          method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000),
+        });
+        assert.ok(response.ok, `${path} returned ${response.status}`);
+        return response;
+      }
+      const session = await post(studioRoutes.session, { ticket });
+      const cookie = session.headers.get('Set-Cookie')?.split(';', 1)[0];
+      assert.ok(cookie);
+      headers.Cookie = cookie;
+      const created = await post(learnRoutes.create, { requestId: randomUUID(), scale: 'mini' });
+      const initialState: LearningState = await created.json();
+      const lessonPath = initialState.workspacePath;
+      const grant = await cliCall('agent', 'token', '--workspace', lessonPath);
+      const agent = await connect(lessonPath, grant.token);
+      const { chapter, revision } = initialState;
+      const { title, goal, question, review } = lessons[chapter - 1];
+      assert.deepEqual((await agent.call('learn_status')).structuredContent, {
+        chapter, revision, mode: 'solo', title, goal, tasks: { kind: 'query', question, review },
+        inputs: [{ table: 'reports', alias: 'data', ...initialState.datasets.reports }], evidence: null,
+      });
+      async function switchMode(mode: LearningState['mode'], revision: number): Promise<LearningState> {
+        const response = await post(learnRoutes.act, { workspacePath: lessonPath, chapter, revision, action: 'mode', mode });
+        return response.json();
+      }
+      const feedback = 'Group the store amounts by reporting department.';
+      expectError(await agent.call('learn_feedback', { chapter, revision, feedback }), 'FORBIDDEN');
+      expectError(await agent.call('learn_practice', { chapter, revision }), 'FORBIDDEN');
+      const coach = await switchMode('coach', revision);
+      expectError(await agent.call('learn_practice', { chapter, revision: coach.revision }), 'FORBIDDEN');
+      const note = { chapter, revision: coach.revision, feedback };
+      const coached = await agent.call('learn_feedback', note);
+      assert.deepEqual(coached.structuredContent?.evidence, { passed: false, feedback });
+      assert.equal(coached.structuredContent?.revision, coach.revision + 1);
+      expectError(await agent.call('learn_feedback', note), 'REVISION_CONFLICT');
+
+      const delegated = await switchMode('delegate', coach.revision + 1);
+      assert.equal(delegated.evidence[chapter].feedback, feedback);
+      const sql = `SELECT * FROM (${exercises[chapter - 1].sql})`;
+      const draft = await agent.call('learn_practice', { chapter, revision: delegated.revision, sql });
+      assert.equal(draft.structuredContent?.revision, delegated.revision + 1);
+      const handoff = await switchMode('solo', delegated.revision + 1);
+      const saved = handoff.evidence[chapter].query;
+      assert.ok(saved);
+      assert.equal(saved.sql, sql);
+      assert.deepEqual(saved.dataset, initialState.datasets.reports);
+      assert.deepEqual(handoff.completed, []);
+      const evidence = { passed: true, feedback, agent: true, query: { id: saved.id, revision: saved.revision } };
+      assert.deepEqual(draft.structuredContent?.evidence, evidence);
+      assert.deepEqual((await agent.call('learn_status')).structuredContent?.evidence, evidence);
+      expectError(await agent.call('learn_practice', { chapter, revision: handoff.revision }), 'FORBIDDEN');
+      assert.deepEqual(agent.diagnostics, []);
+    });
+
     const discovery = JSON.parse(await readFile(join(dgHome, 'runtime', 'daemon.json'), 'utf8'));
     const operator = await connect(workspacePath, ` ${discovery.token} `);
     expectError(await operator.call('catalog_list'), 'FORBIDDEN');

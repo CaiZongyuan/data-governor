@@ -6,6 +6,7 @@ import type { AssetManifest, ImportedAsset, QualityReport, QueryResult, SavedQue
 import type { AssetRelease } from '@data-governor/protocol/studio';
 import { request, studioRoutes } from '../api.ts';
 import type { WorkbenchProps } from '../api.ts';
+import { inputFacts } from './NamedInputs.tsx';
 import {
   Badge, Facts, Feedback, Heading, Loading, Panel, Report, ResultRows, Sheet, Table,
   datasetLabel, referenceLabel, useAction, useResource,
@@ -35,7 +36,7 @@ export function AssetsPage(props: WorkbenchProps) {
   const selected = queries.find(query => keyOf(query) === queryKey);
   const reportFor = (query: SavedQuery) => data.runs.find(run => run.status === 'succeeded' && run.report?.passed && run.approvedBy &&
     run.output?.datasetId === query.dataset.datasetId && run.output.id === query.dataset.versionId);
-  const ready = selected && reportFor(selected);
+  const ready = selected && !selected.inputs?.length ? reportFor(selected) : undefined;
   const assetId = revision ? undefined : resourceId;
   const imported = receiving ?? data.imports.find(item => item.assetId === assetId);
   const exported = releasing ?? data.exports.find(item => item.manifest.id === assetId);
@@ -77,8 +78,10 @@ export function AssetsPage(props: WorkbenchProps) {
         </label>}
         {revision && resourceId && !exportQuery.value && !selected && <Loading error={exportQuery.error} retry={exportQuery.retry} />}
         {!queries.length && <p className="wb-help">请先在 SQL 编辑器中保存引用已批准数据版本的查询。</p>}
-        {selected && !ready && <p className="wb-help" role="status">导出需要绑定通过质量校验并已获批准的数据版本。</p>}
-        {ready && <Facts facts={[
+        {selected && !ready && <p className="wb-help" role="status">{selected.inputs?.length
+          ? '交付包只包含一张表。请先通过治理流程生成关联结果，再保存仅引用该获批结果的查询。'
+          : '导出需要绑定通过质量校验并已获批准的数据版本。'}</p>}
+        {ready && selected && <Facts facts={[
           ['数据版本', ready.output ? <code>{datasetLabel(ready.output)}</code> : referenceLabel(data.datasets, selected.dataset)],
           ['质量证据', <Badge tone="good">质量通过 · {ready.report?.results.length} 条规则</Badge>],
           ['运行', <Button className="wb-link" onClick={() => navigate('runs', ready.id)}><code>{ready.id}</code></Button>],
@@ -152,6 +155,7 @@ function manifestFacts(manifest: AssetManifest): Parameters<typeof Facts>[0]['fa
     ['数据 SHA-256', <code>{manifest.data.sha256}</code>],
     ['查询修订', `${manifest.query.name} · r${manifest.query.revision}`],
     ['来源运行', <code>{manifest.lineage.runId} · r{manifest.lineage.revision}</code>],
+    ...inputFacts([], manifest.lineage),
     ['批准人', manifest.approvedBy],
     ['数据来源', manifest.rights.source],
     ['许可条款', manifest.rights.license],

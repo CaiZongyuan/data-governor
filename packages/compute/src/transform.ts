@@ -4,6 +4,7 @@ import { AppError, queryInputSchema } from '@data-governor/protocol';
 import type { Parameter } from '@data-governor/protocol';
 import { quotedString, StatementType } from '@duckdb/node-api';
 import { bindParameters, duckDBPath, invalidStatement, isLocalParquetPath, prepareSelect, withDataset } from './runtime.ts';
+import type { DatasetFiles } from './runtime.ts';
 import { startsWithSelectOrWith, withoutTerminator } from './sql.ts';
 
 const transformOptions = queryInputSchema.pick({ sql: true, parameters: true });
@@ -32,8 +33,7 @@ async function resolveOutputPath(filePath: string): Promise<string> {
 }
 
 /** The caller supplies the managed input path and a new path in its scratch directory. */
-export async function transformDataset(input: {
-  filePath: string;
+export async function transformDataset(input: DatasetFiles & {
   outputPath: string;
   sql: string;
   parameters: Parameter[];
@@ -55,7 +55,7 @@ export async function transformDataset(input: {
     const scratch = await mkdtemp(join(dirname(outputPath), '.transform-'));
     const stagedPath = join(scratch, 'data.parquet');
     try {
-      await withDataset({ filePath: input.filePath, outputPath: stagedPath, signal }, async connection => {
+      await withDataset({ ...input, outputPath: stagedPath }, async connection => {
         const select = await prepareSelect(connection, sql);
         select.destroySync();
         signal?.throwIfAborted();

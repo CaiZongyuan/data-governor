@@ -27,6 +27,8 @@ import {
 import type { DatasetRef, DatasetVersion, Health, ImportInput, PipelineInput, PreparePythonInput, QueryInput, QueryResult, StartRunInput, Workspace } from '@data-governor/protocol';
 import { feedbackDraftSchema, feedbackInboxSchema, feedbackReadSchema, feedbackRoutes, feedbackSchema, piSessionInputSchema, piSessionSchema } from '@data-governor/protocol/feedback';
 import type { FeedbackDraft } from '@data-governor/protocol/feedback';
+import { learningAction, learningAgentState, learnRoutes } from '@data-governor/protocol/learn';
+import type { LearningAction } from '@data-governor/protocol/learn';
 import { exactResourceSchema } from '@data-governor/protocol/resource';
 import type { ExactResource } from '@data-governor/protocol/resource';
 import {
@@ -274,6 +276,19 @@ export async function executeQuery(input: QueryInput): Promise<QueryResult> {
 
 export function getWorkspaceContents(workspacePath: string) {
   return post(studioRoutes.contents, { workspacePath: resolve(workspacePath) }, workspaceContentsSchema);
+}
+
+export function getLearningStatus(workspacePath: string) {
+  return post(learnRoutes.state, { workspacePath: resolve(workspacePath) }, learningAgentState.nullable());
+}
+
+type AgentLearningAction = Pick<LearningAction, 'chapter' | 'revision'> & (
+  { action: 'feedback'; feedback: string } | ({ action: 'practice' } & Pick<LearningAction, 'sql' | 'contract'>)
+);
+
+export function actOnLearning(workspacePath: string, action: AgentLearningAction) {
+  const input = parseInput(learningAction, { ...action, workspacePath: resolve(workspacePath) });
+  return post(learnRoutes.act, input, learningAgentState);
 }
 
 export function getDatasetProfile(workspacePath: string, dataset: DatasetRef) {

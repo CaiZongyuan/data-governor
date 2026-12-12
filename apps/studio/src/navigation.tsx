@@ -4,6 +4,7 @@ import type { WorkbenchView } from '@/api';
 
 export const pages = {
   overview: ['总览', 'layout-grid'],
+  learn: ['学习中心', 'play'],
   sources: ['数据源', 'folder'],
   datasets: ['数据目录', 'database'],
   queries: ['SQL 编辑器', 'code'],

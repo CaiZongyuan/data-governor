@@ -29,6 +29,7 @@ export default defineConfig({
     darkMode: false,
     nav: [
       { text: '开发者文档', link: '/docs/' },
+      { text: '北辰零售实训', link: '/docs/learn/' },
       { text: '产品设计', link: '/docs/product/' },
       { text: '系统架构', link: '/docs/architecture/' },
       { text: 'Agent 接入', link: '/docs/agent/' },

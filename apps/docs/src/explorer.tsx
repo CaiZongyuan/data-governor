@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Background, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react';
+import { useEffect, useState } from 'react';
+import { Background, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore } from '@xyflow/react';
 import type { Edge, Node, NodeProps } from '@xyflow/react';
 import { Button } from '@data-governor/ui/button';
 import { Badge } from '@data-governor/ui/badge';
@@ -25,6 +25,11 @@ const mapPadding = '28px';
 
 function MapControls() {
   const { fitView, zoomIn, zoomOut } = useReactFlow();
+  const width = useViewportStore(state => state.width);
+  const height = useViewportStore(state => state.height);
+  useEffect(() => {
+    if (width && height) void fitView({ padding: mapPadding });
+  }, [width, height, fitView]);
   return <div className="map-controls" aria-label="图谱缩放">
     <Button variant="outline" size="icon" aria-label="放大图谱" onClick={() => void zoomIn()}><Icon name="plus" /></Button>
     <Button variant="outline" size="icon" aria-label="缩小图谱" onClick={() => void zoomOut()}>−</Button>

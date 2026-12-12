@@ -55,10 +55,21 @@ export const datasetVersionSchema = z.strictObject({
   sourceEvidence: sourceEvidenceSchema.optional(),
 });
 
+export const datasetRefSchema = z.strictObject({ datasetId: id, versionId: id });
+const namedInputSchema = z.strictObject({
+  alias: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/),
+  datasetId: id.toLowerCase(), versionId: id.toLowerCase(),
+});
+export const namedInputsSchema = z.array(namedInputSchema).max(32).refine(
+  inputs => new Set(['data', ...inputs.map(input => input.alias.toLowerCase())]).size === inputs.length + 1,
+  'Input aliases must be unique and may not use data',
+);
+export type NamedInput = z.infer<typeof namedInputSchema>;
+
 export const queryInputSchema = z.strictObject({
   workspacePath: path,
-  datasetId: id,
-  versionId: id,
+  ...datasetRefSchema.shape,
+  inputs: namedInputsSchema.optional(),
   sql: z.string().trim().min(1).max(1_000_000),
   parameters: z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])).max(1024).default([]),
   limit: z.number().int().min(1).max(1000).default(100),
@@ -110,7 +121,6 @@ export class AppError extends Error {
   }
 }
 
-export const datasetRefSchema = z.strictObject({ datasetId: id, versionId: id });
 const revision = z.number().int().positive();
 const count = z.number().int().nonnegative();
 const severity = z.enum(['error', 'warning']);
@@ -141,7 +151,7 @@ const outputSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('existing'), datasetId: id, ...outputStorage }),
   z.strictObject({ kind: z.literal('new'), name, ...outputStorage }),
 ]).refine(value => (value.storage === 's3') === (value.s3Profile !== undefined), 'S3 output requires a named profile');
-const sqlInput = queryInputSchema.pick({ sql: true, parameters: true });
+const sqlInput = queryInputSchema.pick({ sql: true, parameters: true, inputs: true });
 const sha256 = z.hash('sha256').transform(digest => digest.toLowerCase());
 export const pythonEnvironmentRefSchema = z.strictObject({
   environmentId: id.transform(value => value.toLowerCase()), scriptSha256: sha256, environmentSha256: sha256,
@@ -170,7 +180,9 @@ const pipelineBase = z.strictObject({
   input: datasetRefSchema, output: outputSchema, contract: contractSchema,
 });
 const sqlPipeline = sqlInput.extend({ ...pipelineBase.shape, python: z.never().optional() });
-const pythonPipeline = pipelineBase.extend({ python: pythonPipelineSchema, sql: z.never().optional(), parameters: z.never().optional() });
+const pythonPipeline = pipelineBase.extend({
+  python: pythonPipelineSchema, sql: z.never().optional(), parameters: z.never().optional(), inputs: z.never().optional(),
+});
 export const pipelineInputSchema = z.union([sqlPipeline, pythonPipeline]);
 export const registerPipelineSchema = z.union([
   sqlPipeline.extend({ workspacePath: path }), pythonPipeline.extend({ workspacePath: path }),
@@ -184,7 +196,7 @@ export const startRunSchema = z.strictObject({
   pipelineId: id, revision, authorizedBy: name, idempotencyKey: name, executor: z.literal('python').optional(),
 });
 export const runSchema = z.strictObject({
-  id, pipelineId: id, revision, input: datasetRefSchema, targetDatasetId: id,
+  id, pipelineId: id, revision, input: datasetRefSchema, inputs: namedInputsSchema.optional(), targetDatasetId: id,
   targetVersionId: id.nullable(), authorizedBy: name, createdAt: z.iso.datetime(),
   status: z.enum(['running', 'validating', 'awaiting_approval', 'succeeded', 'failed', 'cancelled', 'interrupted', 'conflicted']),
   report: qualityReportSchema.optional(), output: datasetVersionSchema.optional(),
@@ -207,8 +219,10 @@ export const assetManifestSchema = z.strictObject({
   schemaVersion: z.literal(1), id, createdAt: z.iso.datetime(), approvedBy: name,
   data: datasetVersionSchema.omit({ sourcePath: true, backing: true, sourceEvidence: true }).extend({ file: z.literal('data.parquet') }),
   schema: z.array(columnSchema).min(1),
-  lineage: z.strictObject({ runId: id, pipelineId: id, revision, input: datasetRefSchema }),
-  contract: contractSchema, report: qualityReportSchema, query: savedQuerySchema, rights: assetRightsSchema,
+  lineage: z.strictObject({ runId: id, pipelineId: id, revision, input: datasetRefSchema, inputs: namedInputsSchema.optional() }),
+  contract: contractSchema, report: qualityReportSchema,
+  query: savedQuerySchema.refine(query => !query.inputs?.length, 'An Asset query must use only the delivered dataset'),
+  rights: assetRightsSchema,
 }).refine(manifest => manifest.query.dataset.datasetId === manifest.data.datasetId &&
   manifest.query.dataset.versionId === manifest.data.id, 'Query must reference the delivered data version');
 export const importedAssetSchema = z.strictObject({ assetId: id, version: datasetVersionSchema, query: savedQuerySchema });

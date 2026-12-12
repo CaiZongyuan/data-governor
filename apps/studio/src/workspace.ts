@@ -6,7 +6,9 @@ import { request, studioRoutes } from '@/api';
 const recentKey = 'data-governor.studio.recent-workspaces';
 
 export function workspaceName(path: string) {
-  return path.split(/[\\/]+/).filter(Boolean).at(-1) ?? path;
+  const name = path.split(/[\\/]+/).filter(Boolean).at(-1) ?? path;
+  const training = /^北辰零售-([0-9a-f]{8})-[0-9a-f-]{27}$/i.exec(name);
+  return training ? `北辰零售 · ${training[1]}` : name;
 }
 
 export function recentWorkspaces(): Workspace[] {

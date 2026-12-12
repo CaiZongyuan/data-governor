@@ -2,7 +2,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { extname, parse, resolve } from 'node:path';
 import { AppError } from '@data-governor/protocol';
 import type { Parameter } from '@data-governor/protocol';
-import { DOUBLE, DuckDBInstance, quotedString, StatementType } from '@duckdb/node-api';
+import { DOUBLE, DuckDBInstance, quotedIdentifier, quotedString, StatementType } from '@duckdb/node-api';
 import type { DuckDBConnection, DuckDBPreparedStatement } from '@duckdb/node-api';
 
 export const invalidStatement = 'Expected one read-only SELECT or WITH statement.';
@@ -46,12 +46,21 @@ export function createInstance(threads = '2'): Promise<DuckDBInstance> {
   });
 }
 
-export async function scopeDataset(connection: DuckDBConnection, path: string, outputPath?: string): Promise<void> {
-  const paths = outputPath ? [path, quotedString(duckDBPath(outputPath))] : [path];
+export interface DatasetFiles {
+  filePath: string;
+  inputs?: { alias: string; filePath: string }[];
+}
+
+export async function scopeDataset(connection: DuckDBConnection, path: string, outputPath?: string,
+  inputs: { alias: string; path: string }[] = []): Promise<void> {
+  const paths = [path, ...inputs.map(input => input.path)];
+  if (outputPath) paths.push(quotedString(duckDBPath(outputPath)));
   await connection.run(`SET allowed_paths = [${paths.join(', ')}]`);
   await connection.run('SET enable_external_access = false');
   await connection.run('SET lock_configuration = true');
-  await connection.run(`CREATE TEMP VIEW data AS SELECT * FROM read_parquet(${path})`);
+  for (const source of [{ alias: 'data', path }, ...inputs]) {
+    await connection.run(`CREATE TEMP VIEW ${quotedIdentifier(source.alias)} AS SELECT * FROM read_parquet(${source.path})`);
+  }
 }
 
 export async function prepareSelect(connection: DuckDBConnection, sql: string): Promise<DuckDBPreparedStatement> {
@@ -79,12 +88,15 @@ export function bindParameters(statement: DuckDBPreparedStatement, parameters: P
 }
 
 export async function withDataset<T>(
-  input: { filePath: string; outputPath?: string; signal?: AbortSignal },
+  input: DatasetFiles & { outputPath?: string; signal?: AbortSignal },
   operation: (connection: DuckDBConnection) => Promise<T>,
 ): Promise<T> {
   const { signal } = input;
   signal?.throwIfAborted();
   const path = quotedString(await resolveParquetPath(input.filePath));
+  const inputs = await Promise.all((input.inputs ?? []).map(async source => ({
+    alias: source.alias, path: quotedString(await resolveParquetPath(source.filePath)),
+  })));
   // Parallel Parquet writes for wide tables can exhaust the fixed DuckDB buffer budget.
   const instance = await createInstance(input.outputPath ? '1' : '2');
   try {
@@ -93,7 +105,7 @@ export async function withDataset<T>(
     signal?.addEventListener('abort', interrupt, { once: true });
     try {
       signal?.throwIfAborted();
-      await scopeDataset(connection, path, input.outputPath);
+      await scopeDataset(connection, path, input.outputPath, inputs);
       signal?.throwIfAborted();
       const result = await operation(connection);
       signal?.throwIfAborted();

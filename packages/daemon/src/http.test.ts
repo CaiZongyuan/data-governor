@@ -69,12 +69,11 @@ async function scratch(t: TestContext) {
   return root;
 }
 
-async function fixture(path: string) {
+async function fixture(path: string, sql = "SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS sample(id, label)") {
   const db = await DuckDBInstance.create(':memory:');
   const connection = await db.connect();
   try {
-    await connection.run(`COPY (SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS sample(id, label))
-      TO ${quotedString(path.replaceAll('\\', '/'))} (FORMAT PARQUET)`);
+    await connection.run(`COPY (${sql}) TO ${quotedString(path.replaceAll('\\', '/'))} (FORMAT PARQUET)`);
   } finally {
     connection.closeSync();
     db.closeSync();
@@ -379,6 +378,96 @@ test('Studio governs a dataset and verifies a released Asset with scoped agent a
   } finally {
     await api.catalog.close();
   }
+});
+
+test('SQL joins pin each input across workspace restarts, revisions, runs and Asset delivery', { timeout: 20_000 }, async t => {
+  let api = createHarness();
+  t.after(() => api.catalog.close());
+  const root = await scratch(t);
+  const workspacePath = join(root, 'orders');
+  const receiver = join(root, 'other');
+  await api.catalog.createWorkspace(workspacePath);
+  await api.catalog.createWorkspace(receiver);
+  async function source(name: string, sql: string, workspace = workspacePath) {
+    const sourcePath = join(root, `${name}.parquet`);
+    await fixture(sourcePath, sql);
+    const version = await api.catalog.importDataset({ workspacePath: workspace, sourcePath, name });
+    return { datasetId: version.datasetId, versionId: version.id };
+  }
+  const dataset = await source('orders', 'SELECT 1 AS order_id');
+  const payments = await source('payments', 'SELECT * FROM (VALUES (1, 60), (1, 40)) AS paid(order_id, amount)');
+  const refunds = await source('refunds', 'SELECT * FROM (VALUES (1, 5), (1, 15)) AS refunded(order_id, amount)');
+  const other = await source('other', 'SELECT 1', receiver);
+  const inputs = [{ alias: 'payments', ...payments }, { alias: 'refunds', ...refunds }];
+  const sql = `WITH paid AS (SELECT order_id, sum(amount)::INT AS total FROM payments GROUP BY order_id),
+    refunded AS (SELECT order_id, sum(amount)::INT AS returned FROM refunds GROUP BY order_id)
+    SELECT order_id, total, returned, total - returned AS net FROM data
+    JOIN paid USING(order_id) JOIN refunded USING(order_id)`;
+  const { token } = await api.json<{ token: string }>(studioRoutes.agentToken, { workspacePath });
+  const agent = { Authorization: `Bearer ${token}` };
+  let studio = (await api.session((await api.launch()).ticket)).headers;
+  const request = { workspacePath, ...dataset, sql, inputs };
+  for (const alias of ['DATA', 'Payments', 'path.name', 'x"']) {
+    await api.json(routes.executeQuery, { ...request, inputs: [inputs[0], { ...refunds, alias }] }, agent, 422);
+  }
+  const foreign = [{ alias: 'other', ...other }];
+  await api.json(routes.executeQuery, { ...request, inputs: foreign }, agent, 404);
+  const expected = [[1, 100, 20, 80]];
+  assert.deepEqual((await api.json<QueryResult>(routes.executeQuery, request, agent)).rows, expected);
+  const definition = { workspacePath, name: 'Net', sql, inputs };
+  const query = await api.json<SavedQuery>(studioRoutes.saveQuery, { ...definition, dataset }, studio, 201);
+  const contract = [{ id: 'order', kind: 'unique', column: 'order_id', severity: 'error' }];
+  const pipeline = { ...definition, input: dataset, output: { kind: 'new', name: 'Monthly' }, contract };
+  await api.json(studioRoutes.registerPipeline, { ...pipeline, inputs: foreign }, agent, 404);
+  await api.json(studioRoutes.saveQuery, { ...definition, dataset, inputs: foreign }, studio, 404);
+  const report = await api.json<PipelineRevision>(studioRoutes.registerPipeline, pipeline, agent, 201);
+  async function publish({ id, revision }: PipelineRevision) {
+    let run = await api.json<Run>(studioRoutes.startRun, {
+      workspacePath, pipelineId: id, revision, authorizedBy: 'operator', idempotencyKey: randomUUID(),
+    }, studio, 202);
+    const ref = { workspacePath, runId: run.id };
+    while (['running', 'validating'].includes(run.status)) {
+      await delay(15);
+      run = await api.json<Run>(studioRoutes.getRun, ref, studio);
+    }
+    assert.equal(run.status, 'awaiting_approval', run.error?.message);
+    return api.json<Run>(studioRoutes.approveRun, { ...ref, approvedBy: 'reviewer' }, studio);
+  }
+  const first = await publish(report);
+  assert.deepEqual(first.inputs, inputs);
+  const update = await api.json<PipelineRevision>(studioRoutes.registerPipeline, {
+    workspacePath, name: 'Refresh', input: payments, output: { kind: 'existing', datasetId: payments.datasetId },
+    sql: 'SELECT 1 AS order_id, 200 AS amount', contract,
+  }, studio, 201);
+  const updated = await publish(update);
+  assert.ok(updated.output);
+  const revisedInputs = [{ ...inputs[0], versionId: updated.output.id }, inputs[1]];
+  const revised = await api.json<PipelineRevision>(studioRoutes.registerPipeline, {
+    ...pipeline, inputs: revisedInputs, id: report.id, expectedRevision: 1,
+  }, studio, 201);
+  assert.notEqual(report.sha256, revised.sha256);
+  await api.json(studioRoutes.saveQuery, { ...definition, dataset, inputs: revisedInputs, id: query.id, expectedRevision: 1 }, studio, 201);
+  await api.catalog.close();
+  api = createHarness();
+  studio = (await api.session((await api.launch()).ticket)).headers;
+  const original = { workspacePath, queryId: query.id, revision: 1 };
+  assert.deepEqual((await api.json<QueryResult>(studioRoutes.runSavedQuery, original, studio)).rows, expected);
+  assert.deepEqual((await api.json<QueryResult>(studioRoutes.runSavedQuery, { ...original, revision: 2 }, studio)).rows, [[1, 200, 20, 180]]);
+  const rerun = await publish(report);
+  assert.deepEqual(rerun.inputs, inputs);
+  assert.deepEqual(rerun.report, first.report);
+  assert.ok(rerun.output);
+  const delivery = { ...original, directory: join(root, 'asset'), approvedBy: 'publisher',
+    rights: { source: 'Synthetic', license: 'CC0', redistribution: 'allowed' } };
+  await api.json(studioRoutes.exportAsset, delivery, studio, 409);
+  const portable = await api.json<SavedQuery>(studioRoutes.saveQuery, {
+    workspacePath, dataset: { datasetId: rerun.output.datasetId, versionId: rerun.output.id }, name: 'Monthly', sql: 'SELECT * FROM data',
+  }, studio, 201);
+  const release = await api.json<AssetRelease>(studioRoutes.exportAsset, { ...delivery, queryId: portable.id }, studio, 201);
+  assert.deepEqual(release.manifest.lineage.inputs, inputs);
+  await api.json(studioRoutes.importAsset, { workspacePath: receiver, directory: delivery.directory }, studio, 201);
+  const verified = await api.json<{ result: QueryResult }>(studioRoutes.verifyAsset, { workspacePath: receiver, assetId: release.manifest.id }, studio);
+  assert.deepEqual(verified.result.rows, expected);
 });
 
 test('Dashboard revisions reopen the pinned data after a newer Dataset Version is committed', { timeout: 12_000 }, async t => {

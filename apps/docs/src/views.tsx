@@ -30,6 +30,10 @@ function PortalPage({ page, title, intro, children }: {
       <nav aria-label="使用与参考" className="portal-nav">
         <span className="rail-heading">使用与参考</span>
         <Link to="/docs/studio/"><Icon name="folder-open" />快速上手</Link>
+        <Link to="/docs/learn/"><Icon name="play" />北辰零售实训</Link>
+        <Link to="/docs/cli-start/"><Icon name="code" />用 CLI 查询</Link>
+        <Link to="/docs/governance/"><Icon name="workflow" />治理与复核</Link>
+        <Link to="/docs/dashboard/"><Icon name="chart-bar" />Dashboard</Link>
         <Link to="/docs/agent/"><Icon name="terminal" />Agent 接入</Link>
         <Link to="/docs/cli/"><Icon name="code" />CLI 参考</Link>
         <Link to="/docs/glossary/"><Icon name="search" />术语表</Link>
@@ -51,7 +55,13 @@ function DomainGraph({ sourceRoot }: { sourceRoot: string }) {
 }
 
 export function DocsHome({ sourceRoot }: { sourceRoot: string }) {
-  return <PortalPage page="home" title="探索 Data Governor 的系统设计" intro="从模块、资源或一次审批切入。选中图中的节点，沿关系查看谁调用它、它负责什么，以及对应的源码和设计决策。">
+  return <PortalPage page="home" title="Data Governor 文档" intro="从本地数据开始，或将已有的工作区接入你的 Agent。">
+    <nav className="guide-links" aria-label="开始使用">
+      <Link to="/docs/studio/"><Icon name="folder-open" /><strong>启动 Studio</strong><span>导入第一个数据集</span><Icon name="arrow-right" /></Link>
+      <Link to="/docs/agent/"><Icon name="terminal" /><strong>接入 Agent</strong><span>授权 Codex 或 Pi</span><Icon name="arrow-right" /></Link>
+      <Link to="/docs/learn/"><Icon name="play" /><strong>北辰零售实训</strong><span>用 20 章案例学治理</span><Icon name="arrow-right" /></Link>
+    </nav>
+    <h2 className="map-title">系统地图</h2>
     <ViewTabs label="开发者探索视图" initial="system" items={[
       { id: 'system', label: '系统架构', content: <SystemGraph sourceRoot={sourceRoot} /> },
       { id: 'resources', label: '资源血缘', content: <DomainGraph sourceRoot={sourceRoot} /> },
@@ -65,9 +75,6 @@ export function DocsHome({ sourceRoot }: { sourceRoot: string }) {
         <Link to="/docs/domain/"><Icon name="package" /><strong>接收方怎样重跑交付里的 Query？</strong><span>追溯来源版本、查询修订、质量规则和本地引用。</span></Link>
         <Link to="/docs/product/"><Icon name="layout-grid" /><strong>操作者与 Agent 分别能做什么？</strong><span>沿 Studio 界面理解各角色可以看到的结果。</span></Link>
       </div>
-    </section>
-    <section className="portal-section portal-next">
-      <h2>在本机复现</h2><Link to="/docs/studio/">启动 Studio →</Link><Link to="/docs/cli-start/">运行固定版本查询 →</Link><Link to="/docs/governance/">完成一次交付 →</Link>
     </section>
   </PortalPage>;
 }

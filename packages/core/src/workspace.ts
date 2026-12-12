@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { backup, DatabaseSync } from 'node:sqlite';
 import type { SQLOutputValue } from 'node:sqlite';
 import { AppError, assetManifestSchema, datasetVersionSchema, pipelineRevisionSchema, savedQuerySchema, workspaceSchema } from '@data-governor/protocol';
-import type { AssetManifest, DatasetRef, DatasetVersion, ImportedAsset, PipelineInput, PipelineRevision, SavedQuery, SaveQueryInput, Workspace } from '@data-governor/protocol';
+import type { AssetManifest, DatasetRef, DatasetVersion, ImportedAsset, NamedInput, PipelineInput, PipelineRevision, SavedQuery, SaveQueryInput, Workspace } from '@data-governor/protocol';
 import { savedDashboardSchema } from '@data-governor/protocol/dashboard';
 import type { SavedDashboard, SaveDashboardInput } from '@data-governor/protocol/dashboard';
 import { feedbackSchema } from '@data-governor/protocol/feedback';
@@ -11,7 +11,7 @@ import { assetReleaseSchema } from '@data-governor/protocol/studio';
 import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/studio';
 import { LocalStorage } from '@data-governor/storage';
 import type { S3Storage } from '@data-governor/storage/s3';
-import type { ManagedTables } from './compute.ts';
+import type { DatasetFiles, ManagedTables } from './compute.ts';
 import { transaction } from './database.ts';
 import { RunStore } from './runs.ts';
 import { remoteSourceMigration, SourceStore } from './sources.ts';
@@ -384,6 +384,18 @@ export class WorkspaceSession {
     return { version, filePath };
   }
 
+  async resolveDatasetFiles(primary: DatasetRef, inputs?: NamedInput[], signal?: AbortSignal): Promise<DatasetFiles> {
+    const { filePath } = await this.resolveDatasetVersion(primary.datasetId, primary.versionId);
+    if (!inputs?.length) return { filePath };
+    const files = [];
+    for (const input of inputs) {
+      signal?.throwIfAborted();
+      const source = await this.resolveDatasetVersion(input.datasetId, input.versionId);
+      files.push({ alias: input.alias, filePath: source.filePath });
+    }
+    return { filePath, inputs: files };
+  }
+
   async #cachedS3(version: DatasetVersion): Promise<string> {
     const pending = this.#downloads.get(version.id);
     if (pending) return pending;
@@ -425,6 +437,7 @@ export class WorkspaceSession {
     return transaction(this.#db, () => {
       const revision = this.#nextRevision(id, 'pipeline', input.name, expectedRevision);
       this.#datasetVersion(input.input);
+      for (const source of input.inputs ?? []) this.#datasetVersion(source);
       if (input.output.kind === 'existing' && !this.currentVersion(input.output.datasetId)) {
         throw new AppError('DATASET_NOT_FOUND', 'The target dataset could not be found in this workspace.', 404);
       }
@@ -444,6 +457,7 @@ export class WorkspaceSession {
 
   saveQuery(input: SaveQueryInput): SavedQuery {
     this.#datasetVersion(input.dataset);
+    for (const source of input.inputs ?? []) this.#datasetVersion(source);
     return transaction(this.#db, () => this.#insertQuery(input));
   }
 

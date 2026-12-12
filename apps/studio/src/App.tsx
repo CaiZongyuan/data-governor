@@ -13,6 +13,7 @@ import type { WorkspaceAction } from '@/components/workspace-dialog';
 import { href, isWorkbenchView, Navigation, readLocation } from '@/navigation';
 import type { Destination, Location } from '@/navigation';
 import { datasetLink, groupDatasets, recentWorkspaces, useWorkspace, workspaceName } from '@/workspace';
+import { LearningStart, LearningWorkspace } from '@/learn/LearningWorkspace';
 
 const Workbench = lazy(async () => ({ default: (await import('@/workbench/Workbench')).Workbench }));
 const DashboardPage = lazy(async () => ({ default: (await import('@/dashboard/DashboardPage')).DashboardPage }));
@@ -70,6 +71,7 @@ function Studio({ session }: { session: Promise<{ error?: unknown }> }) {
       chooseWorkspace={() => setWorkspaceDialog('open')} />
       : <Entrance recent={recent} showDialog={setWorkspaceDialog} open={workspacePath => go({ workspacePath, view: 'overview' })}>
         <ErrorNotice error={historyError} />
+        <LearningStart enter={workspacePath => go({ view: 'learn', workspacePath })} />
       </Entrance>}
     {workspaceDialog && <WorkspaceDialog key={workspaceDialog} mode={workspaceDialog} recent={recent} close={() => setWorkspaceDialog(undefined)}
       opened={contents => {
@@ -148,7 +150,10 @@ function WorkspaceStudio({ location, workspacePath, initialData, go, switchWorks
         navigate(view === 'queries' ? { view: 'queries', resourceId: version.datasetId, versionId: version.id } : datasetLink(version));
       }} />}>
       <ErrorNotice error={error} action={retry} />
-      {renderPage()}
+      <LearningWorkspace data={data} active={view === 'learn'} refresh={refresh}
+        enter={path => go({ view: 'learn', workspacePath: path })}>
+        {renderPage()}
+      </LearningWorkspace>
     </StudioShell>
     {dialog === 'import' && <ImportDialog workspacePath={canonicalPath} close={() => setDialog(undefined)} imported={version => {
       setDialog(undefined);

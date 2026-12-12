@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { exportAsset, importAsset } from '@data-governor/asset';
-import type { runDashboardQuery } from '@data-governor/compute';
+import type { runDashboardQuery, runQuery } from '@data-governor/compute';
 import type { Catalog } from '@data-governor/core';
-import type { Health, QueryInput, QueryResult } from '@data-governor/protocol';
+import type { Health, QueryResult } from '@data-governor/protocol';
 import {
   AppError,
+  apiPrefix,
   assetManifestSchema,
   assetRightsSchema,
   datasetRefSchema,
@@ -36,6 +37,8 @@ import {
   registerSourceInputSchema, sourceRoutes,
 } from '@data-governor/protocol/sources';
 import { studioRoutes } from '@data-governor/protocol/studio';
+import { learningAction, learningCreate, learningWorkspace, learnRoutes } from '@data-governor/protocol/learn';
+import { LearningService } from './learning.ts';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -61,7 +64,7 @@ export type CatalogAccess = Pick<Catalog,
 
 export interface DaemonDependencies {
   createCatalog(): CatalogAccess;
-  runQuery(input: Pick<QueryInput, 'sql' | 'parameters' | 'limit' | 'offset'> & { filePath: string }): MaybePromise<QueryResult>;
+  runQuery(input: Parameters<typeof runQuery>[0]): MaybePromise<QueryResult>;
 }
 
 const workspaceRequest = z.strictObject({ workspacePath: workspaceInputSchema.shape.path });
@@ -118,10 +121,12 @@ export function createApp(options: {
   inFlight: Set<Promise<void>>;
   studioDirectory?: string;
   workspaceHistory?: WorkspaceHistory;
+  learningDirectory?: string;
 }): Hono<AccessEnv> {
   const { health, token, authority, catalog, runQuery, shutdown, inFlight, studioDirectory, workspaceHistory } = options;
   const access = createAccess(token);
   const dashboards = new DashboardSessions(catalog, shutdown.signal, options.runDashboardQuery);
+  const learning = new LearningService(catalog, options.learningDirectory, workspaceHistory, shutdown.signal);
   const app = new Hono<AccessEnv>();
 
   app.onError(error => {
@@ -166,6 +171,19 @@ export function createApp(options: {
     return c.json(workspace, 201);
   });
   app.get(studioRoutes.workspaceHistory, async c => c.json(await workspaceHistory?.list() ?? []));
+  app.use(`${apiPrefix}/learn/*`, bodyLimit({ maxSize: 256 * 1024 }));
+  app.post(learnRoutes.create, async c => {
+    const input = await readInput(c, learningCreate);
+    return c.json(await learning.create(input), 201);
+  });
+  app.post(learnRoutes.state, async c => {
+    const { workspacePath } = await readWorkspace(c, learningWorkspace);
+    return c.json(await learning.state(workspacePath, !!c.get('agentGrant')));
+  });
+  app.post(learnRoutes.act, async c => {
+    const input = await readWorkspace(c, learningAction);
+    return c.json(await learning.act(input, !!c.get('agentGrant')));
+  });
   app.post(studioRoutes.discoverWorkspaces, async c => {
     const { path } = await readInput(c, workspaceInputSchema);
     if (!workspaceHistory) throw new AppError('WORKSPACE_HISTORY_UNAVAILABLE', '工作区历史暂不可用。', 503);

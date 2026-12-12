@@ -39,9 +39,14 @@ env_vars = ["DG_AGENT_TOKEN", "DG_HOME"]
 | `query_sql` | `datasetId`、`versionId`、`sql`，可选 `parameters`、`limit`、`offset`。执行单条只读 `SELECT` 或 `WITH`，使用 `data` 视图和 `?` 参数占位符。 |
 | `query_saved` | `queryId`、`revision`，可选 `limit`、`offset`。用保存的 SQL、参数和已固定的数据版本运行该修订。 |
 | `run_status` | `runId`。读取当前状态以及可用的质量证据。 |
+| `learn_status` | `{}`。读取北辰零售当前章节的目标、协作模式、任务、输入版本与成果引用。 |
+| `learn_feedback` | `chapter`、`revision`、`feedback`。把最多 2,000 字的辅导意见写入当前章节。 |
+| `learn_practice` | `chapter`、`revision`，可选 `sql` 和 `contract`。在代办模式下准备当前章节的成果，交给学员在 Studio 检查。 |
 | `resource_link` | `resource` 对象，包含 `kind` 和 `id`。`dataset` 还需 `versionId`，`pipeline` 和 `query` 还需 `revision`，`run` 和 `asset` 只需 ID。返回 `uri` 和 `url`。 |
 
 查询默认返回 100 行，单页最多 1000 行。`hasMore` 表示还有结果，可增加 `offset` 继续读取。工具同时提供结构化结果与 JSON 文本。结果超过 stdio 的 8 MiB 响应上限时，查询可用更小的 `limit` 重试。Daemon 错误会以 MCP 工具错误返回，并携带 `code`、`message` 和 `retryable`。
+
+在 Studio 的学习中心打开教学工作区，用该工作区签发的 token 启动 MCP。先调用 `learn_status`，根据 `inputs` 中的 `datasetId` 和 `versionId` 调用 `dataset_inspect` 检查数据。编写练习 SQL 时，主表别名为 `data`，关联表使用各自的 `alias`。每次写入都带上最近一次响应的 `chapter` 和 `revision`。学员切换章节或修改成果后，重新读取任务再继续。学员在 Studio 决定是否采纳成果、审批 Run 和提交答案。
 
 `resource_link` 生成与 CLI `show` 对应的 `open-data://` URI 和当前 Daemon 的本地 Studio URL。例如，可使用 `{"resource":{"kind":"dataset","id":"<datasetId>","versionId":"<versionId>"}}` 获取特定 Dataset Version 的链接。打开 URL 需要已登录当前 Daemon 的 Studio 浏览器会话，可用 `node packages/cli/src/cli.ts studio open` 从操作者终端启动会话。
 

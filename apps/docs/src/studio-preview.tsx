@@ -1,5 +1,4 @@
 import { withBase } from '@rspress/core/runtime';
-import { Badge } from '@data-governor/ui/badge';
 import { Icon } from '@data-governor/ui/icon';
 import { Link, ViewTabs } from './parts.tsx';
 
@@ -20,9 +19,8 @@ const screens = [
 
 export function StudioPreview() {
   return <section className="studio-preview" aria-label="实际 Studio 界面">
-    <div className="studio-preview-bar"><span><Icon name="database" /> Studio</span><Badge variant="outline">合成 Workspace</Badge></div>
     <ViewTabs label="Studio 界面示例" initial="dataset" items={screens.map((screen) => ({
-      id: screen.id, label: screen.label, content: <figure className="studio-figure">
+      id: screen.id, label: screen.label, icon: screen.icon, content: <figure className="studio-figure">
         <a href={withBase(`/studio/${screen.id}.webp`)} aria-label={`查看原尺寸截图：${screen.label}`}>
           <img src={withBase(`/studio/${screen.id}.webp`)} alt={screen.alt} width={1360} height={760} loading={screen.id === 'dataset' ? 'eager' : 'lazy'} />
         </a>

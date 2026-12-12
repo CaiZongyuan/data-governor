@@ -16,14 +16,14 @@ import { DataTable, EmptyState, PageHeading, Panel, formatDate } from './studio-
 import type { WorkspaceAction } from './workspace-dialog';
 
 const navGroups: { label?: string; views: View[] }[] = [
-  { views: ['overview'] },
+  { views: ['overview', 'learn'] },
   { label: '数据', views: ['sources', 'datasets'] },
   { label: '开发', views: ['queries', 'pipelines', 'runs'] },
   { label: '交付', views: ['assets', 'dashboard'] },
 ];
 
 function Brand({ linked = false }: { linked?: boolean }) {
-  const title = <><span className="brand-mark"><Icon name="database" /></span><span>Data Governor</span></>;
+  const title = <><img src="/studio/studio.svg" width="28" height="28" alt="" /><span>Data Governor</span></>;
   return linked ? <ResourceLink className="brand" to={{ view: 'overview' }}>{title}</ResourceLink> : <div className="brand">{title}</div>;
 }
 
@@ -67,7 +67,7 @@ export function StudioShell({ view, name, connection, catalog, search, switchWor
     </header>
     <div className={catalog ? 'atelier-workspace with-catalog' : 'atelier-workspace'}>
       <aside className="studio-sidebar">
-        <Button variant="outline" className="new-data" onClick={onImport}><Icon name="plus" data-icon="inline-start" />导入数据</Button>
+        <Button className="new-data" onClick={onImport}><Icon name="plus" data-icon="inline-start" />导入数据</Button>
         <nav aria-label="Studio 模块" className="studio-nav">
           {navGroups.map(group => <div className="nav-group" key={group.views[0]}>
             {group.label && <div className="navigation-label">{group.label}</div>}
@@ -94,35 +94,41 @@ export function StudioShell({ view, name, connection, catalog, search, switchWor
 export function Entrance({ recent, showDialog, open, children }: {
   recent: Workspace[]; showDialog(mode: WorkspaceAction): void; open(workspacePath: string): void; children?: ReactNode;
 }) {
-  const options = [
-    { mode: 'create', name: '创建工作区', description: '从本地目录开始导入 Parquet', icon: 'plus' },
-    { mode: 'open', name: '打开工作区', description: '继续已有工作', icon: 'folder-open' },
-    { mode: 'discover', name: '查找已有工作区', description: '扫描所选目录及其子目录', icon: 'search' },
-    { mode: 'receive', name: '导入资产', description: '选择接收工作区并复核 Asset', icon: 'package' },
-  ] as const;
+  const [filter, setFilter] = useState('');
+  const matches = recent.filter(workspace => workspace.path.toLowerCase().includes(filter.trim().toLowerCase()));
   return <>
-    <header className="atelier-header entrance-header"><Brand /></header>
+    <header className="atelier-header entrance-header"><Brand /><span className="connection" data-state="live">本地 Studio</span></header>
     <main id="content" className="welcome-content">
-      <PageHeading title="打开工作区" description="从本地数据开始，继续已有工作，或复核收到的 Asset。" />
+      <PageHeading title="工作区" actions={<>
+        <Button variant="outline" onClick={() => showDialog('open')}><Icon name="folder-open" />打开工作区</Button>
+        {recent.length > 0 && <Button onClick={() => showDialog('create')}><Icon name="plus" />创建工作区</Button>}
+      </>} />
       {children}
-      <div className="welcome-options">
-        {options.map(option => <Button variant="outline" key={option.mode} onClick={() => showDialog(option.mode)} className="welcome-option">
-          <Icon name={option.icon} data-icon="inline-start" />
-          <span><strong>{option.name}</strong><small>{option.description}</small></span><Icon name="chevron-right" data-icon="inline-end" />
-        </Button>)}
-      </div>
-      {recent.length > 0 && <Panel title="最近工作区">
-        {recent.map(workspace => <Button variant="ghost" key={workspace.path} className="resource-row" onClick={() => open(workspace.path)}>
-          <Icon name="folder" data-icon="inline-start" />
+      <Panel title="最近工作区" action={recent.length > 0 && <label className="catalog-search">
+        <Icon name="search" /><Input type="search" value={filter} onValueChange={setFilter} placeholder="搜索名称或路径" aria-label="搜索最近工作区" />
+      </label>}>
+        {matches.map(workspace => <Button variant="ghost" key={workspace.path} className="resource-row" onClick={() => open(workspace.path)}>
+          <span className="workspace-folder"><Icon name="folder" /></span>
           <span><strong>{workspaceName(workspace.path)}</strong><small>{workspace.path}</small></span><Icon name="chevron-right" data-icon="inline-end" />
         </Button>)}
-      </Panel>}
+        {!recent.length && <div className="welcome-empty">
+          <span className="workspace-folder"><Icon name="folder-open" /></span>
+          <strong>创建第一个工作区</strong>
+          <p>选一个本地目录来存放数据、查询和分析结果。</p>
+          <Button onClick={() => showDialog('create')}><Icon name="plus" />创建工作区</Button>
+        </div>}
+        {recent.length > 0 && !matches.length && <EmptyState title="没有匹配的工作区" action={<Button variant="outline" onClick={() => setFilter('')}>清除搜索</Button>} />}
+      </Panel>
+      <div className="welcome-options">
+        <Button variant="ghost" onClick={() => showDialog('discover')}><Icon name="search" />查找已有工作区</Button>
+        <Button variant="ghost" onClick={() => showDialog('receive')}><Icon name="package" />导入资产</Button>
+      </div>
     </main>
   </>;
 }
 
 const runStatus = {
-  running: '执行中', validating: '校验中', awaiting_approval: '待审批', succeeded: '已提交', failed: '失败',
+  running: '执行中', validating: '校验中', awaiting_approval: '待批准', succeeded: '已提交', failed: '失败',
   cancelled: '已取消', interrupted: '已中断', conflicted: '版本冲突',
 };
 
@@ -130,29 +136,35 @@ export function Overview({ name, latest, data, onImport }: { name: string; lates
   const recentRuns = data.runs.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
   const pending = data.runs.filter(run => run.status === 'awaiting_approval');
   const next = pending[0] ? { view: 'runs', resourceId: pending[0].id } as const : { view: 'datasets' } as const;
+  const counts = [
+    ['datasets', '数据集', latest.length],
+    ['queries', '已保存查询', new Set(data.queries.map(query => query.id)).size],
+    ['pipelines', '治理流程', new Set(data.pipelines.map(pipeline => pipeline.id)).size],
+    ['runs', '运行记录', data.runs.length],
+  ] as const;
   return <>
-    <PageHeading title={name} description={`${latest.length} 个数据集 · ${data.runs.length} 个运行`} />
-    <div className="home-columns">
-      <div className="panel-stack">
-        <Panel title="继续工作">
-          <div className="home-next">
-            {latest.length === 0 && !pending.length ? <><strong>导入第一个数据集</strong><p>导入本地 Parquet，在数据目录查看列、示例数据和 Profile。</p>
-              <Button onClick={onImport}><Icon name="plus" data-icon="inline-start" />导入 Parquet</Button></> : <>
-              <strong>{pending.length ? `${pending.length} 个运行待审批` : '浏览数据目录'}</strong>
-              <p>{pending.length ? '审阅候选版本的质量证据，再决定是否提交。' : '选择一个数据版本，在 SQL 编辑器继续工作。'}</p>
-              <ResourceLink className={buttonVariants()} to={next}>
-                {pending.length ? '查看待审批运行' : '打开数据目录'}<Icon name="arrow-up-right" data-icon="inline-end" />
-              </ResourceLink>
-            </>}
-          </div>
-        </Panel>
-        <Panel title="数据目录" action={<ResourceLink className="text-link" to={{ view: 'datasets' }}>查看数据集</ResourceLink>}>
-          {latest.length ? <DataTable columns={['数据集', '当前版本', '更新时间']} rowKeys={latest.map(item => item.id)} rows={latest.map(item => [
-            <ResourceLink className="text-link" to={datasetLink(item)}>{item.name}</ResourceLink>,
-            <Badge variant="secondary" className="status-good">v{item.version}</Badge>, formatDate(item.createdAt),
-          ])} /> : <EmptyState title="尚无数据集" />}
-        </Panel>
-      </div>
+    <PageHeading title={name} actions={latest.length > 0 && <ResourceLink className={buttonVariants()} to={next}>
+      {pending.length ? `查看待批准运行 (${pending.length})` : '打开数据目录'}<Icon name="arrow-right" />
+    </ResourceLink>} />
+    {latest.length > 0 && <nav className="overview-counts" aria-label="工作区资源">
+      {counts.map(([view, label, count]) => <ResourceLink key={view} to={{ view }}>
+        <Icon name={pages[view][1]} />{label}
+        <strong>{count.toLocaleString('zh-CN')}</strong>
+      </ResourceLink>)}
+    </nav>}
+    {!latest.length && <div className="welcome-empty">
+      <span className="workspace-folder"><Icon name="database" /></span>
+      <strong>导入第一个数据集</strong><p>选择本地 Parquet 文件，或连接远程数据源。</p>
+      <div className="actions"><Button onClick={onImport}><Icon name="plus" />导入 Parquet</Button>
+        <ResourceLink className={buttonVariants({variant: 'outline'})} to={{ view: 'sources' }}>连接数据源</ResourceLink></div>
+    </div>}
+    {latest.length > 0 && <div className="home-columns">
+      <Panel title="数据目录" action={<ResourceLink className="text-link" to={{ view: 'datasets' }}>查看数据集</ResourceLink>}>
+        <DataTable columns={['数据集', '当前版本', '更新时间']} rowKeys={latest.map(item => item.id)} rows={latest.map(item => [
+          <ResourceLink className="text-link" to={datasetLink(item)}>{item.name}</ResourceLink>,
+          <Badge variant="secondary" className="status-good">v{item.version}</Badge>, formatDate(item.createdAt),
+        ])} />
+      </Panel>
       <Panel title="运行与活动" action={<ResourceLink className="text-link" to={{ view: 'runs' }}>运行记录</ResourceLink>}>
         {recentRuns.length ? recentRuns.map(run => <ResourceLink key={run.id} to={{ view: 'runs', resourceId: run.id }} className="resource-row">
           <Icon name="history" /><span><strong>{data.pipelines.find(item => item.id === run.pipelineId && item.revision === run.revision)?.name ?? run.pipelineId}</strong>
@@ -162,7 +174,7 @@ export function Overview({ name, latest, data, onImport }: { name: string; lates
           </Badge>
         </ResourceLink>) : <EmptyState title="尚无运行记录" />}
       </Panel>
-    </div>
+    </div>}
   </>;
 }
 

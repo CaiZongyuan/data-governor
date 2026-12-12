@@ -25,13 +25,17 @@ export interface PythonExecutor {
   }): Promise<void>;
 }
 
+export interface DatasetFiles {
+  filePath: string;
+  inputs?: { alias: string; filePath: string }[];
+}
+
 export interface CatalogCompute {
   python?: PythonExecutor;
   remoteSources?: RemoteSourceAdapter;
   s3Storage?: S3Storage;
   queryS3?(source: NativeS3, input: Pick<QueryInput, 'sql' | 'parameters' | 'limit' | 'offset'> & { signal?: AbortSignal }): Promise<QueryResult | undefined>;
-  transformDataset?(input: {
-    filePath: string;
+  transformDataset?(input: DatasetFiles & {
     outputPath: string;
     sql: string;
     parameters: Parameter[];
@@ -39,7 +43,7 @@ export interface CatalogCompute {
   }): Promise<void>;
   verifyDataset?(input: { filePath: string; contract: QualityRule[]; signal?: AbortSignal }): Promise<QualityReport>;
   profileDataset?(filePath: string): Promise<DatasetProfile>;
-  runQuery?(input: Pick<QueryInput, 'sql' | 'parameters' | 'limit' | 'offset'> & { filePath: string }): Promise<QueryResult>;
+  runQuery?(input: Pick<QueryInput, 'sql' | 'parameters' | 'limit' | 'offset'> & DatasetFiles): Promise<QueryResult>;
 }
 
 export function computeUnavailable() {

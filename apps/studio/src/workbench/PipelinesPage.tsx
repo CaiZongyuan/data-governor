@@ -6,9 +6,10 @@ import type { PipelineRevision, Run, StartRunInput } from '@data-governor/protoc
 import { request, studioRoutes } from '../api.ts';
 import type { WorkbenchProps } from '../api.ts';
 import { SqlEditor } from './SqlEditor.tsx';
+import { inputFacts, NamedInputs, readInputs } from './NamedInputs.tsx';
 import {
   Badge, DatasetSelect, Facts, Feedback, Heading, Loading, Panel, ParameterField, Sheet,
-  datasetLabel, errorMessage, parseJson, readParameters, referenceLabel, sameParameters, useAction, useResource,
+  datasetLabel, errorMessage, parseJson, readParameters, sameParameters, useAction, useResource,
 } from './shared.tsx';
 
 export function PipelinesPage(props: WorkbenchProps) {
@@ -33,6 +34,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
   const [registered, setRegistered] = useState(initial);
   const [name, setName] = useState(initial?.name ?? '');
   const [sourceId, setSourceId] = useState(initial?.input.versionId ?? preset?.id ?? '');
+  const [inputs, setInputs] = useState(initial?.inputs ?? []);
   const [kind, setKind] = useState<'existing' | 'new'>(initial?.output.kind ?? 'existing');
   const [targetId, setTargetId] = useState(initial?.output.kind === 'existing' ? initial.output.datasetId : preset?.datasetId ?? '');
   const [targetName, setTargetName] = useState(initial?.output.kind === 'new' ? initial.output.name : '');
@@ -78,6 +80,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
   } : undefined;
   const changedExecutor = python ? !registered?.python || Object.entries(python).some(([key, value]) =>
     value !== registered.python?.[key as keyof typeof python]) : Boolean(registered?.python) || registered?.sql !== sql.trim() ||
+    JSON.stringify(registered?.inputs ?? []) !== JSON.stringify(inputs) ||
     !sqlParameters || !sameParameters(registered?.parameters ?? [], sqlParameters);
   const dirty = !registered || registered.name !== name.trim() || registered.input.versionId !== sourceId ||
     JSON.stringify(registered.output) !== JSON.stringify(output) || changedExecutor ||
@@ -91,7 +94,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
       if (!parsedContract.rules) throw new Error(parsedContract.error);
       const validated = pipelineInputSchema.safeParse({
         id: registered?.id, expectedRevision: registered?.revision, name, input, output, contract: parsedContract.rules,
-        ...(python ? { python } : { sql, parameters: parseJson(parameters, 'SQL 参数') }),
+        ...(python ? { python } : { sql, inputs: readInputs(inputs), parameters: parseJson(parameters, 'SQL 参数') }),
       });
       if (!validated.success) throw new Error(python ? '请检查流程名称、输出目标、Python 环境 ID、SHA-256 和运行设置。' :
         '请填写流程名称、SQL 和输出目标，并检查 SQL 参数数组。');
@@ -155,6 +158,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
     </div>}
     <div className="wb-editor-grid">
       {executor === 'sql' ? <Panel title="转换 SQL" description="使用 data 访问固定输入版本。">
+        <NamedInputs datasets={data.datasets} inputs={inputs} onChange={setInputs} disabled={busy} />
         <SqlEditor value={sql} label="转换 SQL" disabled={busy} onChange={setSql} />
         <ParameterField value={parameters} onChange={setParameters} disabled={busy} />
       </Panel> : <Panel title="Python 环境" description="在 Windows 上通过 open-data python prepare 审阅并准备本地脚本，然后填入返回的环境信息。">
@@ -219,7 +223,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
         <div className="wb-sheet-body wb-fields">
           <Facts facts={[
             ['流程修订', <code>{registered.name} @ r{registered.revision}</code>],
-            ['输入版本', <code>{referenceLabel(data.datasets, registered.input)}</code>],
+            ...inputFacts(data.datasets, registered),
             ['输出目标', registered.output.kind === 'new' ? registered.output.name : currentTarget ? datasetLabel(currentTarget) : registered.output.datasetId],
             ...(registered.output.storage ? [['存储', registered.output.storage === 's3' ? `S3 · ${registered.output.s3Profile}` : 'DuckLake'] as [string, string]] : []),
             ['质量规则', `${registered.contract.length} 条`],

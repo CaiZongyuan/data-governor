@@ -1,8 +1,11 @@
+import { lessons } from '../../packages/protocol/src/lessons.ts';
+
 export interface PublicPage {
   readonly route: `/${string}`;
   readonly title: string;
   readonly group?: string;
   readonly source?: string;
+  readonly chapter?: number;
   readonly view?: 'Landing' | 'DocsHome' | 'Architecture' | 'Product' | 'Workflow' | 'Domain';
 }
 
@@ -10,6 +13,10 @@ export const publicPages: readonly PublicPage[] = [
   { route: '/', title: 'Data Governor', view: 'Landing' },
   { route: '/docs/', title: '开发者文档', view: 'DocsHome' },
   { route: '/docs/studio/', title: '运行 Studio', group: '快速上手', source: 'docs/guides/studio.md' },
+  { route: '/docs/learn/', title: '北辰零售实训', group: '快速上手', source: 'docs/guides/northstar.md' },
+  ...lessons.map(({ title }, index): PublicPage => ({
+    route: `/docs/learn/${index + 1}/`, title: `第 ${index + 1} 章 · ${title}`, chapter: index + 1,
+  })),
   { route: '/docs/cli-start/', title: '用 CLI 查询数据', group: '快速上手', source: 'docs/guides/cli-start.md' },
   { route: '/docs/concepts/', title: '核心概念', group: '理解设计', source: 'docs/guides/concepts.md' },
   { route: '/docs/product/', title: '产品设计', group: '理解设计', view: 'Product' },

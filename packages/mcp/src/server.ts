@@ -1,12 +1,33 @@
-import { executeQuery, getRun, getWorkspaceContents, inspectDataset, resourceLink, runSavedQuery } from '@data-governor/client';
+import {
+  actOnLearning, executeQuery, getLearningStatus, getRun, getWorkspaceContents, inspectDataset, resourceLink, runSavedQuery,
+} from '@data-governor/client';
 import { AppError, datasetRefSchema, queryInputSchema, runSchema, savedQuerySchema } from '@data-governor/protocol';
+import { learningAction } from '@data-governor/protocol/learn';
+import { lessons } from '@data-governor/protocol/lessons';
+import { exercises } from '@data-governor/protocol/northstar';
 import { exactResourceSchema } from '@data-governor/protocol/resource';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 
 const readOnly = { readOnlyHint: true, openWorldHint: false };
+const learningWrite = { readOnlyHint: false, openWorldHint: false };
 const pagination = queryInputSchema.pick({ limit: true, offset: true });
+
+function currentLesson(state: Awaited<ReturnType<typeof getLearningStatus>>) {
+  if (!state) throw new AppError('NOT_FOUND', 'This Workspace has no learning session.', 404);
+  const { chapter, revision, mode } = state;
+  const { title, goal, question, review } = lessons[chapter - 1];
+  const { table, joins = [], output } = exercises[chapter - 1];
+  const inputs = [table, ...joins].map((name, index) => ({
+    table: name, alias: index === 0 ? 'data' : name, ...state.datasets[name],
+  }));
+  const kind = output ? 'pipeline' : chapter === 16 ? 'dashboard' : chapter === 20 ? 'asset' : 'query';
+  return {
+    title, goal, chapter, revision, mode, tasks: { kind, output, question, review },
+    inputs, evidence: state.evidence[chapter] ?? null,
+  };
+}
 
 async function toolResult(operation: () => Promise<Record<string, unknown>>): Promise<CallToolResult> {
   try {
@@ -26,6 +47,24 @@ async function toolResult(operation: () => Promise<Record<string, unknown>>): Pr
 
 export function createServer(workspacePath: string): McpServer {
   const server = new McpServer({ name: 'data-governor', version: '0.1.0' });
+
+  server.registerTool('learn_status', {
+    description: 'Read the active Northstar lesson, its pinned input versions and current evidence. Use its chapter and revision for writes.',
+    inputSchema: z.strictObject({}),
+    annotations: readOnly,
+  }, () => toolResult(async () => currentLesson(await getLearningStatus(workspacePath))));
+
+  server.registerTool('learn_feedback', {
+    description: 'Leave coaching feedback for the current lesson in Studio, using the latest chapter and revision.',
+    inputSchema: learningAction.pick({ chapter: true, revision: true, feedback: true }).required(),
+    annotations: learningWrite,
+  }, input => toolResult(async () => currentLesson(await actOnLearning(workspacePath, { ...input, action: 'feedback' }))));
+
+  server.registerTool('learn_practice', {
+    description: 'Prepare the current lesson for learner review in delegate mode. Use the input aliases from learn_status. The learner approves in Studio.',
+    inputSchema: learningAction.pick({ chapter: true, revision: true, sql: true, contract: true }),
+    annotations: learningWrite,
+  }, input => toolResult(async () => currentLesson(await actOnLearning(workspacePath, { ...input, action: 'practice' }))));
 
   server.registerTool('catalog_list', {
     description: 'List the granted Workspace catalog, including Dataset Versions, Pipeline and Query revisions, Runs, and Assets.',
