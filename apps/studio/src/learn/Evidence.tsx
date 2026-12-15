@@ -8,6 +8,24 @@ import { Icon } from '@/components/icons';
 const yuan = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 const money = new Set(['sales', 'finance', 'difference', 'amount', 'received', 'refunded', 'net', 'gross',
   'duplicates', 'tests', 'cancelled', 'gap', 'daily_net', 'retained_repeat_amount', 'reported', 'corrected']);
+const labels: Record<string, string> = {
+  month: '月份', sales_source: '销售来源', finance_source: '财务来源', sales: '销售上报', finance: '财务月报', difference: '差额',
+  records: '记录数', orders: '订单数', missing_order: '订单号缺失', missing_member: '会员号缺失', created: '创建记录',
+  order_id: '订单号', ordered_at: '下单时间', paid_at: '付款时间', success_at: '退款成功时间', cutoff: '截止日',
+  received: '实收', refunded: '已退', net: '净额', channel: '渠道', redeliveries: '重发次数', duplicates: '重复上报',
+  first_duplicate: '首笔重复订单', retained_repeat_orders: '保留复购单数', retained_repeat_amount: '保留复购金额',
+  disposition: '处理方式', reason: '原因', amount: '金额', example_order: '示例订单', events: '事件数',
+  sample: '样本', payments: '付款笔数', refunds: '退款', gross: '订单总额', tests: '测试单', cancelled: '未付取消',
+  gap: '未解释差额', store_id: '门店', open_days: '营业天数', daily_net: '日均净额', eligible_members: '目标会员',
+  repeat_members: '复购会员', repeat_rate: '复购率', product_id: '商品号', product_name: '商品', supplier_name: '供应商',
+  stockout_days: '缺货天数', unsold_days: '有货零销天数', missing_days: '缺报天数', arrivals: '到货量',
+  batch_id: '批次', reported: '上报', corrected: '更正', cause: '原因', rebuild: '需重算', reusable: '可复用',
+};
+const values: Record<string, string> = {
+  sales: '销售', finance: '财务', store: '门店', online: '线上', split: '拆分付款', other: '其他',
+  quarantine: '隔离待查', member: '会员', guest: '散客', test: '测试单', cancelled: '未付取消',
+  failed_refund: '退款失败', late_refund: '截止日后退款', partial_refund: '部分退款', missing_store: '门店漏报', yuan_to_cents: '元转分',
+};
 
 export function Reports({ state }: { state: LearningState }) {
   const { sales, net } = state.totals;
@@ -24,11 +42,15 @@ export function Reports({ state }: { state: LearningState }) {
 function Results({ result, chapter }: { result: QueryResult; chapter: number }) {
   const amounts = result.columns.map(({ name }) => money.has(name) || (name === 'refunds' && chapter !== 10));
   return <div className="lesson-results" tabIndex={0} role="region" aria-label="查询结果">
-    <DataTable columns={result.columns.map(({ name }, index) => amounts[index] ? `${name}（元）` : name)}
+    <DataTable columns={result.columns.map(({ name }, index) => {
+      const label = labels[name] ?? name;
+      return amounts[index] ? `${label}（元）` : name === 'refunds' ? '退款笔数' : label;
+    })}
       rows={result.rows.map(row => row.map((value, index) => {
         if (value === null) return '—';
         if (amounts[index] && Number.isFinite(Number(value))) return yuan.format(Number(value) / 100);
-        return typeof value === 'object' ? JSON.stringify(value) : String(value);
+        if (result.columns[index].name === 'repeat_rate') return `${(Number(value) * 100).toFixed(2)}%`;
+        return typeof value === 'object' ? JSON.stringify(value) : values[String(value)] ?? String(value);
       }))} />
     {result.hasMore && <p className="muted">预览前 {result.rows.length} 行，在 SQL 编辑器中翻页查看。</p>}
   </div>;
@@ -50,7 +72,7 @@ export function Evidence({ evidence, chapter }: { evidence: LearningEvidence; ch
   const { query, result, pipeline, run, failedRun, dashboard, asset, agent, feedback, passed, message } = evidence;
   return <section className="lesson-evidence">
     <div className="lesson-heading">
-      <h2>{agent ? 'Agent 成果' : '实操检查'}</h2>
+      <h2>{agent ? '助手调查结果' : '调查证据'}</h2>
       <div className="actions">
         {query && <ResourceLink className="text-link" to={{ view: 'queries', resourceId: query.id, revision: query.revision }}>查询 r{query.revision}</ResourceLink>}
         {pipeline && <ResourceLink className="text-link" to={{ view: 'pipelines', resourceId: pipeline.id, revision: pipeline.revision }}>治理流程 r{pipeline.revision}</ResourceLink>}

@@ -39,6 +39,7 @@ import {
 import { studioRoutes } from '@data-governor/protocol/studio';
 import { learningAction, learningCreate, learningWorkspace, learnRoutes } from '@data-governor/protocol/learn';
 import { LearningService } from './learning.ts';
+import { installProjects } from './project-api.ts';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -72,7 +73,7 @@ const runRequest = workspaceRequest.extend({ runId: runSchema.shape.id });
 const queryRequest = workspaceRequest.extend({ queryId: savedQuerySchema.shape.id, revision: savedQuerySchema.shape.revision.optional() });
 const assetRequest = workspaceRequest.extend({ assetId: assetManifestSchema.shape.id });
 
-async function readInput<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
+export async function readInput<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
   const contentType = c.req.header('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
   if (contentType !== 'application/json') {
     throw new AppError('UNSUPPORTED_MEDIA_TYPE', 'Send an application/json body.', 415);
@@ -90,7 +91,7 @@ async function readInput<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
   return parsed.data;
 }
 
-async function readWorkspace<T extends { workspacePath: string }>(c: Context<AccessEnv>, schema: z.ZodType<T>): Promise<T> {
+export async function readWorkspace<T extends { workspacePath: string }>(c: Context<AccessEnv>, schema: z.ZodType<T>): Promise<T> {
   const input = await readInput(c, schema);
   return { ...input, workspacePath: workspaceScope(c, input.workspacePath) };
 }
@@ -122,6 +123,9 @@ export function createApp(options: {
   studioDirectory?: string;
   workspaceHistory?: WorkspaceHistory;
   learningDirectory?: string;
+  platform?: Catalog;
+  runtimeDirectory?: string;
+  onClose?(close: () => Promise<void>): void;
 }): Hono<AccessEnv> {
   const { health, token, authority, catalog, runQuery, shutdown, inFlight, studioDirectory, workspaceHistory } = options;
   const access = createAccess(token);
@@ -164,6 +168,9 @@ export function createApp(options: {
     shutdown.abort();
     return c.body(null, 204);
   });
+  if (options.platform && options.runtimeDirectory) {
+    options.onClose?.(installProjects(app, options.platform, options.runtimeDirectory, learning));
+  }
   app.post(routes.createWorkspace, async c => {
     const { path } = await readInput(c, workspaceInputSchema);
     const workspace = workspaceSchema.parse(await catalog.createWorkspace(path));

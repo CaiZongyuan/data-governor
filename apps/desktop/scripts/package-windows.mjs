@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
@@ -28,7 +29,9 @@ const executable = join(output, 'Data Governor.exe');
 const resources = join(output, 'resources');
 const backend = join(resources, 'backend');
 const daemon = 'packages/daemon/src/main.mjs';
+const studioServer = 'apps/studio-server/src/main.mjs';
 const daemonSource = require.resolve('@data-governor/daemon/main');
+const studioServerSource = fileURLToPath(new URL('../../studio-server/src/main.ts', import.meta.url));
 const bundle = { bundle: true, platform: 'node', target: 'node24', format: 'esm' };
 
 try {
@@ -49,11 +52,14 @@ try {
 
   await build({
     ...bundle,
-    entryPoints: { 'launch': join(shell, 'launch.ts'), [daemon.slice(0, -4)]: daemonSource },
+    entryPoints: {
+      'launch': join(shell, 'launch.ts'), [daemon.slice(0, -4)]: daemonSource,
+      [studioServer.slice(0, -4)]: studioServerSource,
+    },
     outdir: backend,
     outExtension: { '.js': '.mjs' },
-    external: ['@duckdb/node-api', 'opendal'],
-    banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+    external: ['@duckdb/node-api', 'opendal', 'esbuild', 'react', 'react-reconciler', 'scheduler'],
+    banner: { js: "const require = process.getBuiltinModule('node:module').createRequire(import.meta.url);" },
   });
   // Keep the Client's daemon self-resolution and the Daemon's relative Studio path.
   await writeFile(join(backend, 'package.json'), JSON.stringify({ name: '@data-governor/daemon', exports: { './main': `./${daemon}` } }));
@@ -64,6 +70,28 @@ try {
   await cp(studio, join(backend, 'apps/studio/dist'), { recursive: true });
   const node = dirname(require.resolve('node-win-x64/package.json'));
   await cp(join(node, 'bin/node.exe'), join(backend, 'node.exe'));
+  for (const entry of ['launch.mjs', daemon, studioServer]) {
+    execFileSync(join(backend, 'node.exe'), ['--check', join(backend, entry)], { windowsHide: true });
+  }
+
+  const daemonRequire = createRequire(daemonSource);
+  const compiler = daemonRequire.resolve('esbuild/package.json');
+  const reconciler = daemonRequire.resolve('react-reconciler/package.json');
+  const runtimePackages = [
+    compiler,
+    createRequire(compiler).resolve('@esbuild/win32-x64/package.json'),
+    daemonRequire.resolve('react/package.json'),
+    reconciler,
+    createRequire(reconciler).resolve('scheduler/package.json'),
+  ];
+  for (const manifest of runtimePackages) {
+    const directory = dirname(manifest);
+    const { name } = JSON.parse(await readFile(manifest, 'utf8'));
+    await cp(directory, join(backend, 'node_modules', name), {
+      recursive: true,
+      filter: source => source === directory || basename(source) !== 'node_modules',
+    });
+  }
 
   const ducks = join(backend, 'node_modules', '@duckdb');
   const api = require.resolve('@duckdb/node-api/package.json');
@@ -80,6 +108,11 @@ try {
   const s3Binding = createRequire(opendal).resolve('@opendal/lib-win32-x64-msvc/package.json');
   await cp(dirname(opendal), join(backend, 'node_modules', 'opendal'), { recursive: true });
   await cp(dirname(s3Binding), join(backend, 'node_modules', '@opendal', 'lib-win32-x64-msvc'), { recursive: true });
+
+  await writeFile(join(output, 'Start Data Governor Preview.cmd'), [
+    '@echo off', 'setlocal', 'set "DG_HOME=%LOCALAPPDATA%\\DataGovernor-Preview"',
+    'start "" "%~dp0Data Governor.exe"', '',
+  ].join('\r\n'));
 
   // A Daemon can still be using any earlier build, so each build has its own directory.
   const marker = join(output, 'executable.txt');

@@ -3,15 +3,22 @@ import type { AnchorHTMLAttributes } from 'react';
 import type { WorkbenchView } from '@/api';
 
 export const pages = {
-  overview: ['总览', 'layout-grid'],
-  learn: ['学习中心', 'play'],
+  overview: ['首页', 'layout-grid'],
+  projects: ['项目', 'folder-open'],
+  lab: ['决策实验室', 'chart-bar'],
+  automation: ['自动化', 'workflow'],
+  pending: ['待处理事项', 'check'],
+  delivery: ['成果与交付', 'package'],
+  metrics: ['指标与质量', 'chart-bar'],
+  embed: ['项目视图', 'layout-grid'],
+  learn: ['模板与学习', 'play'],
   sources: ['数据源', 'folder'],
   datasets: ['数据目录', 'database'],
   queries: ['SQL 编辑器', 'code'],
   pipelines: ['治理流程', 'workflow'],
   runs: ['运行记录', 'history'],
   assets: ['资产', 'package'],
-  dashboard: ['Dashboard', 'chart-bar'],
+  dashboard: ['数据看板', 'chart-bar'],
   integrations: ['接入', 'terminal'],
   settings: ['工作区设置', 'folder'],
 } as const;

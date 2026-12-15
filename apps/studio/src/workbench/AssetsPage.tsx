@@ -20,7 +20,7 @@ interface Verification {
 }
 
 export function AssetsPage(props: WorkbenchProps) {
-  const { data, workspacePath, resourceId, revision, navigate, refresh } = props;
+  const { data, workspacePath, resourceId, versionId, revision, navigate, refresh } = props;
   const exportQuery = useResource<SavedQuery>(studioRoutes.getQuery, workspacePath, 'queryId', revision ? resourceId : undefined, revision);
   const [queryKey, setQueryKey] = useState(resourceId && revision ? `${resourceId}:${revision}` : '');
   const [directory, setDirectory] = useState('');
@@ -38,8 +38,8 @@ export function AssetsPage(props: WorkbenchProps) {
     run.output?.datasetId === query.dataset.datasetId && run.output.id === query.dataset.versionId);
   const ready = selected && !selected.inputs?.length ? reportFor(selected) : undefined;
   const assetId = revision ? undefined : resourceId;
-  const imported = receiving ?? data.imports.find(item => item.assetId === assetId);
-  const exported = releasing ?? data.exports.find(item => item.manifest.id === assetId);
+  const imported = receiving ?? data.imports.find(item => item.assetId === assetId && (!versionId || item.version.id === versionId));
+  const exported = releasing ?? data.exports.find(item => item.manifest.id === assetId && (!versionId || item.manifest.data.id === versionId));
 
   function importAsset() {
     void act(async () => {
@@ -62,6 +62,7 @@ export function AssetsPage(props: WorkbenchProps) {
 
   return <>
     <Heading title="资产" description="导出固定的数据与查询，或在当前工作区导入并独立复核。" />
+    {assetId && versionId && !imported && !exported && <p role="alert">当前工作区没有此资产的指定版本。</p>}
     <Feedback error={error} status={busy ? '正在处理资产…' : undefined} />
     <Panel title="准备交付包" actions={<Button className="wb-button wb-primary" disabled={!ready || busy} onClick={() => setReviewing(true)}>
       审核并批准导出

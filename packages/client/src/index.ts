@@ -37,6 +37,7 @@ import {
 } from '@data-governor/protocol/sources';
 import type { RemoteSourceInput } from '@data-governor/protocol/sources';
 import { assetReleaseSchema, studioRoutes, workspaceContentsSchema } from '@data-governor/protocol/studio';
+import { projectOperations } from './projects.ts';
 
 interface Schema<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false };
@@ -278,6 +279,10 @@ export function getWorkspaceContents(workspacePath: string) {
   return post(studioRoutes.contents, { workspacePath: resolve(workspacePath) }, workspaceContentsSchema);
 }
 
+export function workspaceProjects(workspacePath: string) {
+  return projectOperations(resolve(workspacePath), post);
+}
+
 export function getLearningStatus(workspacePath: string) {
   return post(learnRoutes.state, { workspacePath: resolve(workspacePath) }, learningAgentState.nullable());
 }
@@ -412,6 +417,10 @@ export async function resourceLink(workspacePath: string, reference: ExactResour
   const revision = 'revision' in resource ? resource.revision : undefined;
   let exists: boolean;
   switch (kind) {
+    case 'project':
+      await workspaceProjects(workspacePath).get(id, revision);
+      exists = true;
+      break;
     case 'dataset':
       findDatasetVersion(contents.datasets, { datasetId: id, versionId: resource.versionId });
       exists = true;

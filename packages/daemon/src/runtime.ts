@@ -10,6 +10,7 @@ import { createApp } from './http.ts';
 import type { DaemonDependencies } from './http.ts';
 import { acquireInstanceLock } from './instance-lock.ts';
 import { WorkspaceHistory } from './workspace-history.ts';
+import { Catalog } from '@data-governor/core';
 
 export async function runDaemon(
   directory: string,
@@ -31,8 +32,11 @@ export async function runDaemon(
       const health: Health = { protocolVersion, instanceId: randomUUID(), pid: process.pid };
       const token = randomBytes(32).toString('hex');
       const inFlight = new Set<Promise<void>>();
+      let closeServices: (() => Promise<void>) | undefined;
       let host = '';
       const app = createApp({ health, token, authority: () => host, catalog, runQuery: dependencies.runQuery, shutdown, inFlight, workspaceHistory,
+        platform: catalog instanceof Catalog ? catalog : undefined, runtimeDirectory: directory,
+        onClose: close => { closeServices = close; },
         learningDirectory: join(directory, '..', 'Northstar') });
       const server = createAdaptorServer({
         fetch: app.fetch,
@@ -58,6 +62,7 @@ export async function runDaemon(
         await writeDiscovery(directory, { ...health, token, port: address.port });
         if (!shutdown.signal.aborted) await once(shutdown.signal, 'abort');
       } finally {
+        await closeServices?.();
         if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
         await Promise.allSettled(inFlight);
       }

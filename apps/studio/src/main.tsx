@@ -1,17 +1,21 @@
 import { createRoot } from 'react-dom/client';
-import { request, studioRoutes } from '@/api';
-import { App } from '@/App';
 import './styles.css';
 
-// A launch ticket is single use. Remove it from history before any network request.
-const ticket = new URLSearchParams(window.location.hash.slice(1)).get('ticket');
-if (ticket !== null) {
-  window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
-}
-
 async function start() {
-  if (ticket !== null) await request(studioRoutes.session, { ticket });
+  const root = createRoot(document.getElementById('root')!);
+  const fragment = window.location.hash.slice(1);
+  if (fragment) window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
+  if (location.pathname.startsWith('/studio/live/')) {
+    const { LiveView } = await import('@/projects/LiveView');
+    root.render(<LiveView secret={fragment} />);
+    return;
+  }
+  const ticket = new URLSearchParams(fragment).get('ticket');
+  const { request, studioRoutes } = await import('@/api');
+  const ready = ticket === null ? Promise.resolve() : request(studioRoutes.session, { ticket });
+  const session = ready.then(() => ({}), error => ({ error }));
+  const { App } = await import('@/App');
+  root.render(<App session={session} />);
 }
 
-const session = start().then(() => ({}), error => ({ error }));
-createRoot(document.getElementById('root')!).render(<App session={session} />);
+void start();

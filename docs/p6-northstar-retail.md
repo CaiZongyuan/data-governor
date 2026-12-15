@@ -114,4 +114,4 @@ SQL Query 和 Pipeline 以 `data` 绑定主版本，最多增加 32 个具名固
 - [x] Studio 内的讲解入口与 Docs 章节对应，桌面及窄屏均可使用，键盘能完成操作。
 - [x] 从 P6-03 起验证自主、辅导和代办三条路径，检查人工审批与接手修改。P6-06 在独立接收工作区验收全部 20 章的最终交付。
 
-运行 `node --test tests/learning.test.ts packages/daemon/src/learning-checks.test.ts packages/compute/src/northstar.test.ts packages/mcp/src/stdio.test.ts` 复核场景基线、进度、异常拦截、工作区权限和接收方结果。`pnpm docs:check` 检查公开课程页、内部链接和示例。 [浏览器验收入口](guides/northstar.md)
+运行 `node --test tests/learning.test.ts apps/studio-server/src/learn/learning-checks.test.ts packages/compute/src/northstar.test.ts packages/mcp/src/stdio.test.ts` 复核场景基线、进度、异常拦截、工作区权限和接收方结果。`pnpm docs:check` 检查公开课程页、内部链接和示例。 [浏览器验收入口](guides/northstar.md)

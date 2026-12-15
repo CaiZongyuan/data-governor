@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DatasetVersion, Workspace } from '@data-governor/protocol';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
@@ -16,10 +16,9 @@ import { DataTable, EmptyState, PageHeading, Panel, formatDate } from './studio-
 import type { WorkspaceAction } from './workspace-dialog';
 
 const navGroups: { label?: string; views: View[] }[] = [
-  { views: ['overview', 'learn'] },
-  { label: '数据', views: ['sources', 'datasets'] },
-  { label: '开发', views: ['queries', 'pipelines', 'runs'] },
-  { label: '交付', views: ['assets', 'dashboard'] },
+  { views: ['overview', 'projects', 'lab', 'automation', 'pending', 'delivery', 'learn'] },
+  { label: '数据', views: ['datasets', 'sources', 'metrics', 'dashboard', 'assets'] },
+  { label: '开发工具', views: ['queries', 'pipelines', 'runs'] },
 ];
 
 function Brand({ linked = false }: { linked?: boolean }) {
@@ -33,10 +32,23 @@ function NavLinks({ views, active }: { views: View[]; active: View }) {
   </ResourceLink>)}</>;
 }
 
-export function StudioShell({ view, name, connection, catalog, search, switchWorkspace, onImport, children }: {
+export function StudioShell({ view, name, connection, catalog, search, switchWorkspace, onImport, children, assistant, open, toggle, compact }: {
   view: View; name: string; connection: 'connecting' | 'live' | 'reconnecting'; catalog?: ReactNode;
   search(): void; switchWorkspace(): void; onImport(): void; children: ReactNode;
+  assistant: ReactNode; open: boolean; toggle(): void; compact: boolean;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const overlay = compact && open;
+  useEffect(() => {
+    if (!overlay) return;
+    const previous = document.activeElement;
+    if (!panel.current?.contains(previous)) panel.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      else trigger.current?.focus();
+    };
+  }, [overlay]);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
@@ -50,10 +62,10 @@ export function StudioShell({ view, name, connection, catalog, search, switchWor
 
   return <>
     <a className="skip-link" href="#content">跳到主内容</a>
-    <header className="atelier-header">
+    <header className="atelier-header" inert={overlay}>
       <Brand linked />
       <Button variant="outline" className="global-search" onClick={search}>
-        <Icon name="search" data-icon="inline-start" /><span>搜索表、查询和运行</span><kbd>Ctrl K</kbd>
+        <Icon name="search" data-icon="inline-start" /><span>搜索项目、表和运行</span><kbd>Ctrl K</kbd>
       </Button>
       <div className="header-right">
         <span className="connection" data-state={connection} role="status">
@@ -63,11 +75,13 @@ export function StudioShell({ view, name, connection, catalog, search, switchWor
           <span className="workspace-symbol" aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</span>
           <strong>{name}</strong><Icon name="chevron-down" data-icon="inline-end" />
         </Button>
+        <Button ref={trigger} className="assistant-toggle" variant="outline" aria-expanded={open} aria-controls="studio-assistant" onClick={toggle}>
+          <Icon name="terminal" />助手
+        </Button>
       </div>
     </header>
-    <div className={catalog ? 'atelier-workspace with-catalog' : 'atelier-workspace'}>
-      <aside className="studio-sidebar">
-        <Button className="new-data" onClick={onImport}><Icon name="plus" data-icon="inline-start" />导入数据</Button>
+    <div className={catalog ? 'atelier-workspace with-catalog' : 'atelier-workspace'} data-assistant={open && !compact || undefined}>
+      <aside className="studio-sidebar" inert={overlay}>
         <nav aria-label="Studio 模块" className="studio-nav">
           {navGroups.map(group => <div className="nav-group" key={group.views[0]}>
             {group.label && <div className="navigation-label">{group.label}</div>}
@@ -75,18 +89,23 @@ export function StudioShell({ view, name, connection, catalog, search, switchWor
           </div>)}
         </nav>
         <div className="sidebar-bottom">
+          <Button variant="outline" className="new-data" onClick={onImport}><Icon name="plus" data-icon="inline-start" />导入数据</Button>
           <Separator />
           <nav aria-label="工作区管理" className="nav-group"><NavLinks views={['integrations', 'settings']} active={view} /></nav>
         </div>
       </aside>
-      {catalog}
-      <main id="content" tabIndex={-1} className="canvas">
+      {catalog && <div className="catalog-slot" inert={overlay}>{catalog}</div>}
+      <main id="content" tabIndex={-1} className="canvas" inert={overlay}>
         {view !== 'datasets' && <nav className="object-path" aria-label="当前位置">
           <ResourceLink to={{ view: 'overview' }}>{name}</ResourceLink><Icon name="chevron-right" />
           <strong aria-current="page">{pages[view][0]}</strong>
         </nav>}
         {children}
       </main>
+      {overlay && <div className="agent-scrim" onClick={toggle} />}
+      <div ref={panel} id="studio-assistant" tabIndex={-1} hidden={!open} className="studio-agent-container" onKeyDown={event => {
+        if (event.key === 'Escape' && !event.defaultPrevented && overlay) toggle();
+      }}>{assistant}</div>
     </div>
   </>;
 }
@@ -178,10 +197,11 @@ export function Overview({ name, latest, data, onImport }: { name: string; lates
   </>;
 }
 
-export function SearchDialog({ close, data }: { close(): void; data: WorkspaceContents }) {
+export function SearchDialog({ close, data, projects }: { close(): void; data: WorkspaceContents; projects: { id: string; name: string }[] }) {
   const [value, setValue] = useState('');
   const term = value.trim().toLowerCase();
   const entries: { to: Destination; title: string; detail: string; icon: IconName }[] = [
+    ...projects.map(project => ({ to: { view: 'projects', resourceId: project.id }, title: project.name, detail: '项目', icon: 'folder-open' } as const)),
     ...data.datasets.toSorted((a, b) => b.version - a.version).map(version => ({
       to: datasetLink(version), title: version.name, detail: `数据集 · v${version.version}`, icon: 'table',
     } as const)),

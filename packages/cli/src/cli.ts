@@ -30,13 +30,22 @@ import {
   statusDaemon,
   stopDaemon,
   submitFeedback,
+  workspaceProjects,
 } from '@data-governor/client';
 import { AppError, datasetRefSchema, pipelineInputSchema, preparePythonSchema, queryInputSchema } from '@data-governor/protocol';
 import { feedbackDraftSchema, piSessionIdSchema } from '@data-governor/protocol/feedback';
+import { analyzeSchema, createProjectSchema, projectSaveSchema, projectSchema } from '@data-governor/protocol/project';
 
 const help = `Data Governor
 
   open-data workspace create <path> [--json]
+  open-data project list [--workspace <path>]
+  open-data project create --name <name> [--template blank|data|northstar] [--description <text>] [--bindings <json-object>] [--workspace <path>]
+  open-data project get <id> [--revision <n>] [--workspace <path>]
+  open-data project analyze <id> --revision <n> --question <text> --kind <reconciliation|comparison|details|stores|metric|profile>
+                            [--binding <name>] [--metric <id>] [--parent <id>] [--policy fixed|latest|as-of] [--as-of <ISO-date>] [--workspace <path>]
+  open-data project save <draft.json> [--workspace <path>]
+  open-data project register <id> --revision <n> [--workspace <path>]
   open-data dataset import <path> [--workspace <path>] [--format parquet] [--name <name>] [--json]
   open-data source register-http <url> --name <name> [--allow-local] [--workspace <path>]
   open-data source register-postgres <profile> --schema <schema> --table <table> --name <name> [--workspace <path>]
@@ -56,7 +65,7 @@ const help = `Data Governor
   open-data python run <pipelineId> --revision <n> --author <name> [--idempotency-key <key>] [--workspace <path>]
   open-data python cancel <runId> [--workspace <path>]
   open-data asset download <assetId> --out <new-directory> [--workspace <path>]
-  open-data show <dataset|pipeline|query|run|asset>:<id> [--revision <n>] [--version <id>] [--workspace <path>]
+  open-data show <dataset|pipeline|query|run|asset|project>:<id> [--revision <n>] [--version <id>] [--workspace <path>]
   open-data agent token [--workspace <path>] [--pi-session <id>]
   open-data feedback submit <dataset|pipeline|query>:<id> --pi-session <id> --author <name> --file <text>
                             [--revision <n> | --version <id>] [--anchor <text>] [--workspace <path>]
@@ -109,6 +118,23 @@ function integerOption(input: string | undefined, option: string, min = 1): numb
   return number;
 }
 
+async function readProject(path: string) {
+  let input: unknown;
+  try {
+    input = JSON.parse((await readFile(resolve(path), 'utf8')).replace(/^\uFEFF/, ''));
+  } catch {
+    usage('Expected a readable JSON project file');
+  }
+  const project = projectSchema.safeParse(input);
+  if (project.success) {
+    const { revision, appliedRevision: _applied, createdAt: _created, origin: _origin, ...draft } = project.data;
+    return { ...draft, expectedRevision: revision };
+  }
+  const draft = projectSaveSchema.required().safeParse(input);
+  if (!draft.success) usage(draft.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; '));
+  return draft.data;
+}
+
 async function readPipeline(path: string) {
   const target = await realpath(resolve(path));
   const manifestPath = (await stat(target)).isDirectory() ? join(target, 'pipeline.json') : target;
@@ -136,15 +162,21 @@ async function readPipeline(path: string) {
 
 async function showResource(workspacePath: string, reference: string, versionId?: string, revision?: number) {
   const [kind, id, ...rest] = reference.split(':');
-  if (!id || rest.length || (kind !== 'dataset' && kind !== 'query' && kind !== 'pipeline' && kind !== 'run' && kind !== 'asset')) {
+  if (!id || rest.length || (kind !== 'dataset' && kind !== 'query' && kind !== 'pipeline' && kind !== 'run' && kind !== 'asset' && kind !== 'project')) {
     usage('Expected <resource-kind>:<id>');
   }
-  if ((versionId !== undefined && kind !== 'dataset') || (revision !== undefined && kind !== 'pipeline' && kind !== 'query')) {
-    usage('Use --version for datasets and --revision for Pipelines and Queries');
+  if ((versionId !== undefined && kind !== 'dataset') || (revision !== undefined && kind !== 'pipeline' && kind !== 'query' && kind !== 'project')) {
+    usage('Use --version for datasets and --revision for Pipelines, Queries and Projects');
   }
   const contents = await getWorkspaceContents(workspacePath);
   let data: unknown;
   switch (kind) {
+    case 'project': {
+      const project = await workspaceProjects(workspacePath).get(id, revision);
+      data = project;
+      revision = project.revision;
+      break;
+    }
     case 'dataset': {
       const versions = contents.datasets.filter(item => item.datasetId === id);
       const version = versionId ? versions.find(item => item.id === versionId) : versions.reduce<typeof versions[number] | undefined>(
@@ -190,6 +222,9 @@ async function main(args: string[]): Promise<void> {
       options: {
         json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
         workspace: { type: 'string' }, format: { type: 'string' }, name: { type: 'string' },
+        description: { type: 'string' }, template: { type: 'string' }, bindings: { type: 'string' },
+        question: { type: 'string' }, kind: { type: 'string' }, binding: { type: 'string' },
+        metric: { type: 'string' }, parent: { type: 'string' }, policy: { type: 'string' }, 'as-of': { type: 'string' },
         dataset: { type: 'string' }, file: { type: 'string' }, parameters: { type: 'string' },
         limit: { type: 'string' }, offset: { type: 'string' }, out: { type: 'string' },
         revision: { type: 'string' }, version: { type: 'string' },
@@ -211,6 +246,10 @@ async function main(args: string[]): Promise<void> {
     const name = group === 'show' ? 'show' : `${group} ${command}`;
     const allowed: Record<string, string[]> = {
       'workspace create': [],
+      'project list': ['workspace'], 'project get': ['workspace', 'revision'],
+      'project create': ['workspace', 'name', 'description', 'template', 'bindings'],
+      'project save': ['workspace'], 'project register': ['workspace', 'revision'],
+      'project analyze': ['workspace', 'revision', 'question', 'kind', 'binding', 'metric', 'parent', 'policy', 'as-of'],
       'dataset import': ['workspace', 'format', 'name'],
       'source register-http': ['workspace', 'name', 'allow-local'],
       'source register-postgres': ['workspace', 'name', 'schema', 'table'],
@@ -232,6 +271,7 @@ async function main(args: string[]): Promise<void> {
     }
     const takesPath = ['workspace create', 'dataset import', 'dataset profile', 'resource register', 'run status', 'query saved', 'asset download', 'feedback submit',
       'python prepare', 'python run', 'python cancel',
+      'project get', 'project analyze', 'project save', 'project register',
       'source register-http', 'source register-postgres', 'source register-s3', 'source preview', 'source import'];
     if (path !== undefined && !takesPath.includes(name)) {
       usage(`Unexpected positional argument for ${name}`);
@@ -241,6 +281,40 @@ async function main(args: string[]): Promise<void> {
       case 'workspace create':
         writeResult(await createWorkspace(resolve(required(path, 'Workspace path'))), json);
         break;
+      case 'project list':
+        writeResult(await workspaceProjects(workspacePath).list(), json);
+        break;
+      case 'project create': {
+        let bindings: unknown;
+        try {
+          if (values.bindings !== undefined) bindings = JSON.parse(values.bindings);
+        } catch {
+          usage('--bindings must be a JSON object');
+        }
+        const request = createProjectSchema.safeParse({ workspacePath, name: required(values.name, '--name'),
+          description: values.description, template: values.template, bindings });
+        if (!request.success) usage(request.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; '));
+        writeResult(await workspaceProjects(workspacePath).create(request.data), json);
+        break;
+      }
+      case 'project get':
+        writeResult(await workspaceProjects(workspacePath).get(required(path, 'Project ID'), integerOption(values.revision, 'revision')), json);
+        break;
+      case 'project save':
+        writeResult(await workspaceProjects(workspacePath).save(await readProject(required(path, 'Project draft'))), json);
+        break;
+      case 'project register':
+        writeResult(await workspaceProjects(workspacePath).register(required(path, 'Project ID'),
+          integerOption(required(values.revision, '--revision'), 'revision')!), json);
+        break;
+      case 'project analyze': {
+        const request = analyzeSchema.safeParse({ workspacePath, id: required(path, 'Project ID'),
+          expectedRevision: integerOption(values.revision, 'revision'), kind: values.kind, question: values.question,
+          binding: values.binding, parentId: values.parent, metricId: values.metric, policy: values.policy, asOf: values['as-of'] });
+        if (!request.success) usage(request.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; '));
+        writeResult(await workspaceProjects(workspacePath).analyze(request.data), json);
+        break;
+      }
       case 'dataset import':
         if (values.format !== undefined && values.format !== 'parquet') usage('The supported format is parquet');
         writeResult(await importDataset({

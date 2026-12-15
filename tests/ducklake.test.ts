@@ -139,7 +139,7 @@ test('v5 catalog upgrades with lossless snapshot text and preserves default Parq
     await assert.rejects(stage(catalog, workspace, managed, 'disabled'), { code: 'DUCKLAKE_DISABLED' });
     using backup = new DatabaseSync(`${path}.v5.bak`, { readOnly: true });
     assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 5);
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 8);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 9);
 
     const snapshotId = '9007199254740993';
     const table = `dataset_${version.datasetId.replaceAll('-', '')}`;

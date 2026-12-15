@@ -12,6 +12,14 @@ Dataset 的业务含义和记录粒度保持稳定。逐笔行程和每日汇总
 
 Dataset Version 是已提交的具体数据状态。在 SQL 中用 `data` 读取所选版本。 [固定分析决策](../adr/0002-pin-saved-analysis-to-dataset-versions.md)
 
+## 分析项目与修订 {#projects}
+
+同一批订单既可以用于财务对账，也可以用于库存调查。一个 Workspace 能容纳多个项目，它们可以引用相同的数据版本，并分别保存页面、指标、分析和自动化任务。
+
+一次分析记录问题、计算口径和实际使用的输入。分析发现保存查询结果和计算依据，页面通过发现 ID 展示指标、明细和证据。重新打开项目即可复查这些内容。 [用项目核对销售差额](projects.md)
+
+项目每次保存都会生成一个草稿修订。`revision` 表示当前修订，`appliedRevision` 表示已应用的修订。自动化与嵌入使用已应用的版本。恢复历史会创建一份新草稿。 [项目 CLI 与 SDK](../reference/cli.md#分析项目)
+
 ## 草稿与 Resource Revision
 
 草稿可以继续编辑。登记后得到一个 Resource Revision，记录当时的输入、代码与参数。下一次编辑和登记会得到新的修订。 [显式登记决策](../adr/0003-register-resource-definition-snapshots.md)

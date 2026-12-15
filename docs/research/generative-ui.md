@@ -1,6 +1,6 @@
 # Data Governor 的生成式 UI 选型
 
-2026-12-12 核对 npm 发布包、上游规范与仓库实现。**建议由平台保存版本化的项目视图，模型选择已注册的业务组件，View SDK 渲染并绑定证据。** P8 直接用固定组件展示发现与比较。P9 用相同组件对照原生 React 与 json-render，按实际生成通过率决定是否引入适配器。OpenUI 用于验证右侧会话的流式预览，保留按需加载的选择。 [项目视图与宿主](../adr/0009-independent-platform-studio-and-view-renderer.md) · [成果与证据](../adr/0010-project-evidence-outlives-sessions.md)
+2026-12-12 核对 npm 发布包、上游规范与仓库实现。**建议由平台保存版本化的项目视图，模型选择已注册的业务组件，View SDK 渲染并绑定证据。** P9 四个固定任务中，原生工具参数全部通过，生成耗时和包体最小，适合作为官方布局的默认入口。OpenUI 可按需验证对话中的流式预览。json-render 的完整页面输出出现了无效业务 ID，采用前应先验证受限候选组合。 [本机五轮实验](#p9-四任务对照) · [项目视图与宿主](../adr/0009-independent-platform-studio-and-view-renderer.md) · [成果与证据](../adr/0010-project-evidence-outlives-sessions.md)
 
 ## 生成与渲染
 
@@ -16,7 +16,7 @@ OpenUI 官方基准先用 GPT-5.2 生成七个 OpenUI Lang 示例，再转换成
 
 **UI SDK** 管理输入、选择、焦点、键盘和 Agent 操作。复用仓库锁定的 `@ui-sdk/react` 0.1.0-beta.24 以及 `packages/ui` 主题。`createAgent().snapshot()` 和 `act()` 让 Agent 找到具名控件并操作。图表选区、当前筛选和业务证据由 View SDK 补充。审批操作仍须由服务端判断调用身份。 [控件与 Agent](https://ui-sdk.dev/docs/agents) · [现有测试](../../apps/docs/src/views.test.tsx) · [现有主题](../../packages/ui/src/theme.css) · [调用权限](../../packages/daemon/src/access.ts)
 
-**Puck** 的 `@puckeditor/core` 0.24.2 为 MIT。它支持把自有 React 组件注册成可拖放的编辑器。若用户需要直接调整版式，先验证拖动、撤销、键盘重排与保存后重开能否保留业务引用和组件 ID。编辑器可在进入编辑模式时加载。 [发布包](https://registry.npmjs.org/@puckeditor/core/0.24.2) · [Puck 源码](https://github.com/puckeditor/puck)
+**Puck** 的 `@puckeditor/core` 0.24.2 为 MIT。它支持把自有 React 组件注册成可拖放的编辑器。本机五轮往返保留了组件 ID、锁定状态和数据引用。建议进入编辑模式时加载，由项目校验器检查跨越锁定项的重排。 [发布包](https://registry.npmjs.org/@puckeditor/core/0.24.2) · [Puck 源码](https://github.com/puckeditor/puck) · [往返实验](#puck-编辑往返)
 
 ## 跨宿主协议
 
@@ -72,6 +72,79 @@ Windows x64，i7-12700H，Node 24.18.0，Chromium 156.0.8078.4，React 19.2.3，
 | 在完整文本的 60% 处截断 | JSON 解析失败 | 显示前三项 | 临时预览标明生成中，结束后缺项保留上一版正式结果 |
 
 故障测试以完整字符串直接送入各自入口，未模拟 JSONL 逐补丁传输。正式视图应在发布前校验所有引用、必需组件、动作权限和业务等式。局部图表失败时可展示同口径明细及错误说明。失效或过期的数值要显示实际数据时间，禁止用零代替缺失值。
+
+## P9 四任务对照
+
+### 本地模型生成
+
+在同一台 Windows 主机上用 LM Studio 的 Qwen3.5 9B（GGUF Q4_K_M，RTX 3070 Ti Laptop 8 GiB）串行生成 60 份草稿。每轮每个任务分别请求三种格式，共五轮。模型从相同的 12 个候选中按顺序挑三个 ID，宿主提供固定数据。原生路径输出工具参数 JSON，json-render 输出完整 `Board` 和三个 `Card` 节点，OpenUI 输出一行组件调用。三组都用文本生成，响应上限 192 token。 [P9 验收任务](../p7-p13-agent-native.md#生成界面验收)
+
+| 中文请求与预期顺序 | 原生参数 | json-render | OpenUI |
+| --- | ---: | ---: | ---: |
+| 依次展示三月六项对账、两个截止日对比和跨月退款证据。`recon,dates,refunds` | 5/5 | 5/5 | 5/5 |
+| 先看周销售趋势，再看门店排名，最后附周销明细。`weekly,rank,weeks` | 5/5 | 0/5 | 5/5 |
+| 依次列出重复记录数、异常归因和重复订单证据。`count,cause,dupes` | 5/5 | 4/5 | 5/5 |
+| 先给库存现状，再放补货模拟器，最后显示补货待确认事项。`stock,sim,review` | 5/5 | 5/5 | 5/5 |
+
+| 格式 | 首次通过 | 首段正文 p50 / p95 毫秒 | 文本完成 p50 / p95 毫秒 | 20 次输入 / 输出 token |
+| --- | ---: | ---: | ---: | ---: |
+| 原生参数 | 20/20 | 241 / 353 | 503 / 639 | 3,270 / 215 |
+| json-render | 14/20 | 249 / 282 | 2,250 / 2,445 | 4,950 / 1,549 |
+| OpenUI | 20/20 | 246 / 373 | 710 / 854 | 3,430 / 375 |
+
+首次通过要求原文可解析、目录 ID 和顺序正确、通过 `projectViewSchema`、挂载出预期组件和数据，且能点选标题。json-render 有四次趋势请求把 `props.id` 写成 `W,R,Wk`，一次异常调查写成 `C,A,D`，另一次趋势输出多出 JSON 片段。仅在三项 `props.id` 和子引用能一一对应时允许重建引用，本轮该规则修复 0 份，模型重试 0 次。四条请求重复采样，结果只覆盖这批提示与固定布局。完整 JSON 的结果无法推断 `experimental_composeSpec` 的表现。 [项目视图校验](../../packages/protocol/src/project.ts) · [宿主渲染](../../packages/view-sdk/src/index.tsx)
+
+### 离线回放
+
+对照计时使用三套等价的正确样例，全部经 `ProjectRenderer` 渲染。原生用 Zod，json-render 0.24.0 用 `validateSpec` 和 `catalog.validate`，OpenUI 用 `@openuidev/lang-core` 1.3.0 的 `createParser`。这次测的是转换成项目视图后共用 React 宿主的成本。前文六指标实验单独测了各自的 React 渲染器。
+
+| 入口 | JS gzip 字节（相对原生） | 回收后 JS 堆 MiB | 校验及重挂载 p50 / p95 毫秒 | 热筛选 p50 / p95 毫秒 |
+| --- | ---: | ---: | ---: | ---: |
+| 原生参数 | 178,609 | 5.27 | 0.9 / 1.4 | 0.6 / 1.0 |
+| json-render | 193,576（+14,967） | 5.65 | 0.9 / 1.5 | 0.6 / 0.9 |
+| OpenUI | 205,407（+26,798） | 5.68 | 0.9 / 1.4 | 0.6 / 0.9 |
+
+每份正确样例各注入一次 60% 截断、目录外 ID、重复项和前两项互换。三条路径各拦截 80/80 次，上一版 DOM 保持一致。顺序由测试任务的预期结果判定，实际应用需按业务规则检查。三组各四页在 320、390、768、1440 像素宽度均通过页面横向溢出检测。对账页逐项核对宿主提供的六个分值及两个截止日的净额，金额错误 0 次。 [北辰零售对账基线](../guides/projects.md#从差额追到退款)
+
+<details>
+<summary>固定输入、复测命令和计时范围</summary>
+
+系统消息依次拼接公共前缀、对应格式行和后缀 `把A、B、C替换为目录中的ID。`，中间不加换行。用户消息取表中从开头到句号的中文原文。宿主把 `recon` 展开为六个指标，按分绑定 `1280000000,24000000,16000000,34000000,50000000,1156000000`。其余三项用合成数据，周销售额为 100、150、130、160 元，两家门店为 310 和 230 元，重复订单为 A001 和 A002，库存 30、需求 50，补货滑块初值 20。
+
+```text
+只按用户要求顺序选3个不同的候选ID。金额和实际数据由宿主绑定，禁止输出数值、解释或代码围栏。目录：rank门店排名，sim补货模拟器，recon三月六指标对账，cause异常归因，refunds跨月退款证据，weekly周销售趋势，review补货待确认事项，dates退款截止日对比，count重复记录数，stock库存现状，weeks每周销售明细，dupes重复订单证据。
+只输出一个JSON工具参数对象。格式示例：{"blocks":["A","B","C"]}
+只输出一个json-render JSON对象。保持小写a、b、c键与children原样，只改props.id。格式示例：{"root":"page","elements":{"page":{"type":"Board","props":{},"children":["a","b","c"]},"a":{"type":"Card","props":{"id":"A"},"children":[]},"b":{"type":"Card","props":{"id":"B"},"children":[]},"c":{"type":"Card","props":{"id":"C"},"children":[]}}}
+只输出一行OpenUI Lang。格式示例：root = Board([Card("A"), Card("B"), Card("C")])
+```
+
+本机临时目录 `D:/DevStorage/Temp/dg-genui-20261212` 保留 `p9-generate.cjs`、`p9-host.jsx`、`p9-bench.cjs`、正式原文 `p9-final.jsonl` 与逐轮结果 `p9-results.json`。原文 SHA-256 为 `4dd2041ac234ec02786a4448595222b122407334be05374fb09b4543991effe9`。开发时的 JSON 示例曾缺少叶节点 `children: []`，修正后重新生成全部 60 份。进入该目录后，`node p9-bench.cjs` 可直接离线回放。重测模型需本机 LM Studio 已提供 `127.0.0.1:1234`，使用新文件名以免跳过已有结果。
+
+```powershell
+lms load qwen/qwen3.5-9b --identifier dg-p9-genui --context-length 2048 --parallel 1 --ttl 600 -y
+node p9-generate.cjs repeat.jsonl
+lms unload dg-p9-genui
+node p9-bench.cjs repeat.jsonl
+```
+
+温度 0.2，每轮传入种子 701 至 705，`reasoning_effort=none`。任务起点每轮后移一位。以原生、JSON、OpenUI 分别为 N、J、O，顺序依次为 NJO、ONJ、JON、NOJ、JNO。首段和完整文本从发送请求计至收到首个非空正文、读完响应流，按每组 20 次的最近秩取百分位，包含失败请求。所有调用均在本机完成，外部 API 费用为零。
+
+浏览器沿用前述环境。每轮每组独立页面，四任务各预热 3 次、采样 12 次。筛选在周趋势图反复选中与清除首周，逐次核对明细在 1 行与 4 行间切换，预热 12 次、采样 48 次。计时截止到同步提交并读取布局高度，JS 堆取 Chromium 强制回收后的 `usedSize`，表内取五轮百分位及堆大小的中位数。包体包含宿主和测试驱动。未测模型到首次可操作的端到端耗时、真实数据查询、浏览器最终绘制、视觉盲评及授权变化。合计耗电与本地运行成本未计量。
+
+</details>
+
+### Puck 编辑往返
+
+在离线 Chromium 中挂载官方 `@puckeditor/core` 0.24.2。将视图 ID、标题和版本映射到 `root.props`，每个项目区块完整映射到一个 Puck `Block` 的 `props`。点击 `Publish` 后由 `onPublish` 还原 View Spec，经 `projectViewSchema` 与 `validateProject` 检查，用 JSON 字符串保存并重新挂载。五轮各用独立页面，以下检查均为 **5/5 通过**。 [项目协议及锁定规则](../../packages/protocol/src/project.ts) · [视图渲染器](../../packages/view-sdk/src/index.tsx)
+
+| 操作 | 验收结果 |
+| --- | --- |
+| 鼠标把门店图表拖到来源说明之后，调用 Puck 历史撤销、重做 | `net,bars,source` 变为 `net,source,bars`。撤销完整恢复原始定义，重做恢复新顺序 |
+| 用字段下拉框把 `sales` 改为 `refunds`，发布并重开 | 除字段和顺序外，所有属性逐项相等，包括宽度、组件 ID、`findingId`、维度、单位、线上筛选和查询修订 7。`ProjectRenderer` 显示净额 11,560,000 元、退款 500,000 元，过滤掉线下门店 |
+| 通过 `reorder` 把图表移至锁定净额之前并尝试发布 | Puck 的 `resolvePermissions` 已禁用净额的拖动、编辑、复制与删除。移动相邻项仍使净额位置改变，项目校验返回“三月净额 已锁定，请先解除锁定。”，上次发布的 JSON 保持原样 |
+| 撤销冲突，通过 `replace` 将图表的 `locked` 改为 `true`，再次发布并重开 | 完整视图与预期一致，图表的拖动和编辑权限均关闭 |
+
+在 `D:/DevStorage/Temp/dg-genui-20261212` 运行 `node p9-puck.cjs`。编辑器适配代码为 `p9-puck.jsx`，依赖锁定在 `p9-editor/package-lock.json`，五轮原始记录保存在 `p9-puck-results.json`。包含 React、Puck、项目校验和 View SDK 的完整样例 JS 压缩后为 500,752 字节，`no-external.css` 为 15,989 字节，均按 gzip 计。本次使用内存 JSON 和固定样例数据，键盘重排、跨进程持久化与多人修订冲突尚待验证。
 
 ## 项目视图如何落地
 

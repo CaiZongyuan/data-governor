@@ -13,6 +13,8 @@ pnpm desktop:package
 
 构建输出可执行文件的绝对路径。每次构建创建独立的 `apps/desktop/dist/win-x64-*` 目录，正在运行的 Daemon 可以继续使用原目录。`pnpm desktop` 构建并打开新包。要重新打开已构建的包，可双击其可执行文件。
 
+验收新版本时，双击同目录的 `Start Data Governor Preview.cmd`。它将 `DG_HOME` 设为 `%LOCALAPPDATA%\DataGovernor-Preview`，单独保存本地服务状态、助手会话和工作区历史。进入 Studio 后选择 **打开对账项目**，即可在本机复核三月销售差额。 [项目操作指南](guides/projects.md)
+
 此产物是本地解包目录。`Data Governor.exe` 的 Authenticode 状态为 `NotSigned`，内置的 Node.js 可执行文件保留上游签名。目前交付范围为本地运行，签名发布、安装器和自动更新留待分发阶段。
 
 ## Daemon 和 Workspace

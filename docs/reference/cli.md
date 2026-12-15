@@ -19,6 +19,39 @@
 
 [Workspace 和 Dataset Version](../guides/concepts.md#dataset-version) · [数据源配置](../remote-sources.md) · [S3](../s3.md)
 
+## 分析项目
+
+| 命令 | 用途 |
+| --- | --- |
+| `project list` | 列出项目及当前草稿。`revision` 是最新修订，`appliedRevision` 是已发布修订。 |
+| `project create` | 操作者用 `--name <名称>` 创建项目。`--template` 可选 `blank`、`data` 或 `northstar`，`--bindings` 接受数据绑定 JSON 对象。 |
+| `project get` | 传入 `<id>` 读取项目、页面与分析证据。可加 `--revision <n>` 读取历史修订。 |
+| `project analyze` | 传入 `<id> --revision <n> --kind <类型> --question <问题>` 发起分析，结果保存在新草稿。类型可选 `reconciliation`、`comparison`、`details`、`stores`、`metric` 或 `profile`。 |
+| `project save` | 传入 `<draft.json>` 更新已有项目。可直接修改 `project get` 的 JSON 输出，保留 `id` 和 `revision`。 |
+| `project register` | 操作者传入 `<id> --revision <n>` 登记 `projects/<id>/project.json` 和其中引用的外部草稿文件。 |
+
+在工作区目录中，可用 `project create --name "门店经营" --template data --bindings '{"orders":{"datasetId":"<datasetId>","versionId":"<versionId>"}}'` 创建项目。将两个占位符替换为 `catalog list` 返回的实际 ID。分析时用 `--binding orders` 选择输入，`--policy fixed` 固定版本，`--policy latest` 解析最新版本，`--policy as-of --as-of 2026-03-31T23:59:59+08:00` 选择指定时刻的版本。`--metric` 和 `--parent` 分别指定指标与父分析。
+
+保存或登记时，`REVISION_CONFLICT` 表示基准修订过期或文件另有修改。重新读取项目，核对错误信息指向的 `conflicts/` 草稿和工作区文件，将要保留的差异合到最新修订，再次提交。运行 `show project:<id> --revision <n>` 获取精确修订的 `open-data://` URI 和 Studio 链接，发布由操作者在 Studio 确认。
+
+### 无界面客户端
+
+宿主可从 `@data-governor/client/projects` 导入项目客户端。`endpoint` 指向平台或代理的基地址，`workspacePath` 使用平台所在设备上的路径。示例中的 `authorizedFetch` 由宿主注入当前授权。使用标准 Fetch 时也可直接传入短期 `token`。
+
+```ts
+import { createProjectClient } from '@data-governor/client/projects';
+
+const projects = createProjectClient({ endpoint, workspacePath, fetch: authorizedFetch });
+const [selected] = await projects.list();
+const project = await projects.get(selected.id, selected.revision);
+const draft = await projects.analyze({
+  id: project.id, expectedRevision: project.revision,
+  kind: 'profile', binding: 'orders', question: '门店订单有哪些缺失值？',
+});
+```
+
+`save` 接收 `id`、`expectedRevision` 和完整项目定义，包括 `name`、`description`、`bindings`、`views`、`metrics`、`analyses`、`automations`。`create`、`register` 和 `history` 使用平台给当前身份授予的权限。平台返回的 `code`、`status` 和 `retryable` 可用于显示错误和判断重试策略。
+
 ## 查询 {#query-run}
 
 | 命令 | 用途 |

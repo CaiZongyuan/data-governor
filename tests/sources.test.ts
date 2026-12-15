@@ -133,7 +133,7 @@ test('HTTP CLI and Studio session share registered sources, bounded previews and
   assert.deepEqual(await readdir(stage), []);
   const db = new DatabaseSync(catalog, { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 8);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 9);
     using backup = new DatabaseSync(`${catalog}.v6.bak`, { readOnly: true });
     assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 6);
     assert.deepEqual(backup.prepare('SELECT * FROM ducklake_backings').all(), []);

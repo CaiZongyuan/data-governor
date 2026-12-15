@@ -31,3 +31,7 @@ pnpm dev catalog list --workspace $workspace --json
 | Pi | 给 Pi session 签发绑定的凭据，加载原生工具并接收反馈。 [设置 Pi](../pi.md) |
 
 Agent 可读取版本、执行只读查询、查看 Run 并获取已批准的 Asset。CLI 还可登记 Pipeline 草稿。执行授权、SQL Pipeline 结果提交和资产交付由 Studio 操作者审批。 [执行批准的职责](../adr/0004-separate-run-execution-and-version-approval.md) · [CLI 命令](../reference/cli.md)
+
+## 接续已有项目
+
+在授权的工作区运行 `project list`，再用 `project get <id>` 读取页面和基准修订。可用 `project analyze` 复算分析，或用 `project save` 提交完整草稿。把 `show project:<id> --revision <n>` 返回的链接交给操作者复查。使用内置数据助手时，在 Studio 的会话底部选择模型。 [项目操作](projects.md) · [模型配置](studio.md#assistant-models) · [MCP 工具](../mcp.md)

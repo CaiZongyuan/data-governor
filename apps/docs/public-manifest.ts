@@ -13,6 +13,7 @@ export const publicPages: readonly PublicPage[] = [
   { route: '/', title: 'Data Governor', view: 'Landing' },
   { route: '/docs/', title: '开发者文档', view: 'DocsHome' },
   { route: '/docs/studio/', title: '运行 Studio', group: '快速上手', source: 'docs/guides/studio.md' },
+  { route: '/docs/projects/', title: '用项目核对销售差额', group: '快速上手', source: 'docs/guides/projects.md' },
   { route: '/docs/learn/', title: '北辰零售实训', group: '快速上手', source: 'docs/guides/northstar.md' },
   ...lessons.map(({ title }, index): PublicPage => ({
     route: `/docs/learn/${index + 1}/`, title: `第 ${index + 1} 章 · ${title}`, chapter: index + 1,

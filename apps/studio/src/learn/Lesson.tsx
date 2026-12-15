@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { LearningMode, LearningState } from '@data-governor/protocol/learn';
+import type { LearningState } from '@data-governor/protocol/learn';
 import { lessons, stages } from '@data-governor/protocol/lessons';
 import { exercises } from '@data-governor/protocol/northstar';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
@@ -8,11 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Busy, PageHeading } from '@/components/studio-ui';
 import { Icon } from '@/components/icons';
-import { AgentTask, Practice } from './Practice';
+import { Practice } from './Practice';
 import { Evidence, Reports } from './Evidence';
 import type { Action } from './LearningWorkspace';
-
-const modes = { solo: '自主学习', coach: 'Agent 辅导', delegate: 'Agent 代办' };
 
 function Guide({ chapter }: { chapter: number }) {
   const [open, setOpen] = useState(false);
@@ -65,9 +63,9 @@ function Review({ state, act, busy }: { state: LearningState; act(action: Action
   </section>;
 }
 
-export function Lesson({ state, data, busy, active, act, reload, replay, notice, children }: {
-  state: LearningState; data: WorkspaceContents; active: boolean; busy: boolean; act(action: Action): void;
-  reload(): void; replay: ReactNode; notice: ReactNode; children: ReactNode;
+export function Lesson({ state, data, busy, act, reload, replay, notice, ask }: {
+  state: LearningState; data: WorkspaceContents; busy: boolean; act(action: Action): void;
+  reload(): void; replay: ReactNode; notice: ReactNode; ask(text: string): void;
 }) {
   const { chapter, mode, completed } = state;
   const [dirty, setDirty] = useState(false);
@@ -76,8 +74,8 @@ export function Lesson({ state, data, busy, active, act, reload, replay, notice,
   const evidence = state.evidence[chapter];
   const stage = stages[Math.floor((chapter - 1) / 4)];
   const key = [evidence?.query?.id, evidence?.query?.revision, evidence?.pipeline?.id, evidence?.pipeline?.revision, evidence?.failedRun?.id].join(':');
-  return <div className={`lesson-layout${active ? ' lesson-active' : ''}`}>
-    <aside className="lesson-task" aria-label="学习任务">
+  return <div className="lesson-layout">
+    <section className="lesson-task" aria-label="调查任务">
       <div className="lesson-heading">
         <ResourceLink to={{ view: 'learn' }}>北辰零售 · {completed.length}/{lessons.length} 章</ResourceLink>
         <Button size="sm" variant="ghost" disabled={busy} onClick={reload}><Icon name="rotate-ccw" />刷新进度</Button>
@@ -91,14 +89,20 @@ export function Lesson({ state, data, busy, active, act, reload, replay, notice,
           })}
         </optgroup>)}
       </select>
-      <div className="lesson-modes" role="group" aria-label="学习方式">
-        {Object.entries(modes).map(([value, name]) => <Button key={value} size="sm" variant="ghost" aria-pressed={mode === value}
-          disabled={busy} onClick={() => act({ action: 'mode', mode: value as LearningMode })}>{name}</Button>)}
+      <PageHeading title={lesson.title} description={`${stage} · 第 ${chapter} 章 · ${state.scale === 'mini' ? '1,000' : '10 万'} 单`} />
+      <p className="lesson-goal">{lesson.goal}</p>
+      {chapter === 1 && <Reports state={state} />}
+      <div className="lesson-heading">
+        <div className="actions">
+          <Button size="sm" variant="outline" onClick={() => ask(`请先读取北辰零售第 ${chapter} 章的学习进度，结合本章目标解释应该怎样核对证据。`)}>请助手解释</Button>
+          {!completed.includes(chapter) && evidence?.run?.status !== 'awaiting_approval' &&
+            <Button size="sm" variant="outline" disabled={busy || dirty} onClick={() => act({ action: 'mode', mode: 'delegate' })}>授权助手准备草稿</Button>}
+          {mode !== 'solo' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => act({ action: 'mode', mode: 'solo' })}>收回协作授权</Button>}
+        </div>
+        <Guide chapter={chapter} />
       </div>
-      {mode !== 'solo' && <AgentTask state={state} goal={lesson.goal} />}
-      <p>{lesson.goal}</p>
-      <div className="lesson-heading"><details><summary>提示</summary><p>{lesson.hint}</p></details><Guide chapter={chapter} /></div>
       <nav className="lesson-inputs" aria-label="固定输入版本">
+        <span className="muted">核对来源</span>
         {[exercise.table, ...exercise.joins ?? []].map(name => {
           const input = state.datasets[name];
           const version = data.datasets.find(item => item.id === input?.versionId);
@@ -110,19 +114,11 @@ export function Lesson({ state, data, busy, active, act, reload, replay, notice,
       <Practice key={key} {...{ exercise, evidence, busy, act }} completed={completed.includes(chapter)} onDirty={setDirty} />
       {busy && <Busy>正在处理…</Busy>}
       {notice}
-      {!active && <ResourceLink to={{ view: 'learn' }} className="text-link">返回任务与检查结果 <Icon name="arrow-right" /></ResourceLink>}
-      {!busy && replay}
-    </aside>
+    </section>
     <div className="lesson-main">
-      {active ? <>
-        <PageHeading title={lesson.title} description={`北辰零售 · ${state.scale === 'mini' ? 'Mini' : 'Standard'} · ${stage} · 第 ${chapter} 章`} />
-        {chapter === 1 && <Reports state={state} />}
-        {evidence ? <Evidence evidence={evidence} chapter={chapter} /> : <section className="lesson-intro">
-          <h2>待核对的证据</h2><p>{lesson.hint}</p>
-          <p className="muted">{exercise.output ? `候选表 ${exercise.output} · ${exercise.contract?.length} 项质量检查` : `主表 ${exercise.table} · 金额按分存储`}</p>
-        </section>}
-        <Review state={state} act={act} busy={busy || dirty} />
-      </> : children}
+      {evidence ? <Evidence evidence={evidence} chapter={chapter} /> : <details><summary>调查提示</summary><p>{lesson.hint}</p></details>}
+      <Review state={state} act={act} busy={busy || dirty} />
+      {!busy && replay}
     </div>
   </div>;
 }

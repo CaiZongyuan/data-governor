@@ -8,6 +8,7 @@ export const versionedResourceSchema = z.discriminatedUnion('kind', [
 ]);
 export const exactResourceSchema = z.discriminatedUnion('kind', [
   ...versionedResourceSchema.options,
+  z.strictObject({ kind: z.literal('project'), id: savedQuerySchema.shape.id, revision: savedQuerySchema.shape.revision }),
   z.strictObject({ kind: z.literal('run'), id: runSchema.shape.id }),
   z.strictObject({ kind: z.literal('asset'), id: assetManifestSchema.shape.id }),
 ]);

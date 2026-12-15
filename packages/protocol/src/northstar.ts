@@ -20,6 +20,35 @@ const deliveries = `SELECT *, row_number() OVER (
 const refundEvents = `SELECT * FROM refunds
   QUALIFY row_number() OVER (PARTITION BY refund_id ORDER BY delivery_id) = 1`;
 
+const projectOrders = `WITH deliveries AS (${deliveries}), retained AS (
+  SELECT * FROM deliveries WHERE delivery_number = 1 AND NOT is_test AND payment_status = 'paid'
+), successful AS (
+  SELECT r.order_id, r.refund_id, r.success_at, r.amount, o.store_id, o.channel
+  FROM (${refundEvents}) r JOIN retained o USING (order_id)
+  WHERE r.status = 'success' AND r.success_at < DATE '2026-04-08'
+)`;
+
+export const retailReports = {
+  reconciliation: `${projectOrders}, adjustments AS (
+    SELECT sum(amount) AS sales, sum(amount) FILTER(delivery_number > 1) AS duplicates,
+      sum(amount) FILTER(delivery_number = 1 AND is_test) AS tests,
+      sum(amount) FILTER(delivery_number = 1 AND NOT is_test AND cancelled_at IS NOT NULL AND payment_status='unpaid') AS cancelled,
+      (SELECT sum(amount) FROM successful) AS refunds FROM deliveries
+    ) SELECT *, (SELECT sum(amount) FROM retained) - refunds AS net FROM adjustments`,
+  comparison: `${projectOrders}, cutoffs AS (SELECT unnest([DATE '2026-03-31', DATE '2026-04-07']) AS cutoff)
+    SELECT cutoff, sum(amount) AS refunds, (SELECT sum(amount) FROM retained) - sum(amount) AS net,
+      count(DISTINCT order_id) FILTER(success_at >= DATE '2026-04-01') AS orders,
+      count(*) FILTER(success_at >= DATE '2026-04-01') AS events,
+      (SELECT sum(amount) FROM successful) - sum(amount) AS difference
+    FROM cutoffs LEFT JOIN successful ON success_at < cutoff + INTERVAL 1 DAY GROUP BY cutoff ORDER BY cutoff`,
+  details: `${projectOrders} SELECT order_id, refund_id, amount, success_at FROM successful
+    WHERE success_at >= DATE '2026-04-01' ORDER BY success_at, refund_id`,
+  stores: `${projectOrders}, returned AS (SELECT order_id, sum(amount) AS amount FROM successful GROUP BY order_id)
+    SELECT store_id, channel, sum(retained.amount) - sum(coalesce(returned.amount,0)) AS net,
+      sum(coalesce(returned.amount,0)) AS refunds, count(*) AS orders
+    FROM retained LEFT JOIN returned USING(order_id) GROUP BY store_id, channel ORDER BY store_id, channel`,
+};
+
 const successfulRefunds = `SELECT order_id, count(*) AS refund_count, sum(amount) AS refunded
   FROM (${refundEvents})
   WHERE status = 'success' AND success_at < DATE '2026-04-08'

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -16,6 +16,7 @@ import { learnRoutes } from '@data-governor/protocol/learn';
 import type { LearningState } from '@data-governor/protocol/learn';
 import { lessons } from '@data-governor/protocol/lessons';
 import { exercises } from '@data-governor/protocol/northstar';
+import { projectSchema } from '@data-governor/protocol/project';
 import { studioRoutes } from '@data-governor/protocol/studio';
 import { DuckDBInstance, quotedString } from '@duckdb/node-api';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -131,11 +132,12 @@ test('stdio MCP uses the running Daemon and preserves fixed references and Works
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(tool => tool.name).sort(), [
       'catalog_list', 'dataset_inspect', 'learn_feedback', 'learn_practice', 'learn_status',
+      'project_analyze', 'project_get', 'project_list', 'project_save',
       'query_saved', 'query_sql', 'resource_link', 'run_status',
     ]);
     for (const tool of tools) {
       assert.equal(tool.inputSchema.type, 'object');
-      assert.equal(tool.annotations?.readOnlyHint, !['learn_feedback', 'learn_practice'].includes(tool.name));
+      assert.equal(tool.annotations?.readOnlyHint, !['learn_feedback', 'learn_practice', 'project_analyze', 'project_save'].includes(tool.name));
     }
     assert.deepEqual(tools.find(tool => tool.name === 'learn_feedback')?.inputSchema.required, ['chapter', 'revision', 'feedback']);
     assert.deepEqual(tools.find(tool => tool.name === 'learn_practice')?.inputSchema.required, ['chapter', 'revision']);
@@ -144,6 +146,59 @@ test('stdio MCP uses the running Daemon and preserves fixed references and Works
     assert.equal((await call('learn_practice', { chapter: 1, revision: 1, action: 'approve' })).isError, true);
     assert.equal((await call('learn_practice', { chapter: 1, revision: 1, workspacePath: otherPath })).isError, true);
     assert.deepEqual(tools.find(tool => tool.name === 'query_sql')?.inputSchema.required, ['datasetId', 'versionId', 'sql']);
+    assert.equal((await call('project_list', { workspacePath: otherPath })).isError, true);
+    assert.equal((await call('project_save', { name: 'Missing id or revision' })).isError, true);
+
+    await context.test('project drafts round-trip through CLI, MCP App resources and pinned Studio links', async () => {
+      const uri = 'ui://data-governor/project.html';
+      const { resources } = await client.listResources();
+      assert.ok(resources.some(resource => resource.uri === uri && resource.mimeType === 'text/html;profile=mcp-app'));
+      const response = await client.readResource({ uri });
+      assert.deepEqual(tools.find(tool => tool.name === 'project_get')?._meta?.ui, { resourceUri: uri });
+      assert.ok('text' in response.contents[0]);
+      const html = response.contents[0].text;
+      assert.match(html, /ui\/notifications\/tool-result/);
+      assert.ok(!html.includes(token) && !html.includes(workspacePath));
+      const created = projectSchema.parse(await cliCall('project', 'create', '--name', 'Sample', '--template', 'data',
+        '--bindings', JSON.stringify({ orders: dataset }), '--workspace', workspacePath));
+      assert.deepEqual((await call('project_list')).structuredContent, {
+        projects: [{ id: created.id, name: created.name, revision: 1 }],
+      });
+      const original = await call('project_get', { id: created.id, revision: 1 });
+      assert.deepEqual(original.structuredContent, created);
+      const analyzed = await call('project_analyze', { id: created.id, expectedRevision: 1,
+        kind: 'profile', binding: 'orders', question: 'How many records?' });
+      const project = projectSchema.parse(analyzed.structuredContent);
+      assert.equal(project.revision, 2);
+      assert.equal(Number(project.analyses.at(-1)?.findings[0].result.rows[0][0]), 3);
+      const { revision, createdAt: _createdAt, ...definition } = project;
+      const draft = { ...definition, expectedRevision: revision, name: 'Revised' };
+      const saved = projectSchema.parse((await call('project_save', draft)).structuredContent);
+      assert.equal(saved.name, 'Revised');
+      assert.equal(saved.revision, 3);
+      expectError(await call('project_save', draft), 'REVISION_CONFLICT');
+      const file = join(root, 'draft.json');
+      await writeFile(file, JSON.stringify({ ...saved, name: 'External' }));
+      const changed = await cliCall('project', 'save', file, '--workspace', workspacePath);
+      assert.equal(changed.revision, 4);
+      const outside = join(workspacePath, 'projects', created.id, 'project.json');
+      const manifest = JSON.parse(await readFile(outside, 'utf8'));
+      await writeFile(outside, JSON.stringify({ ...manifest, description: 'External draft' }));
+      const registered = await cliCall('project', 'register', created.id, '--revision', '4', '--workspace', workspacePath);
+      assert.equal(registered.description, 'External draft');
+      assert.equal(registered.revision, 5);
+      const latest = await cliCall('project', 'analyze', created.id, '--revision', '5', '--kind', 'profile', '--binding', 'orders',
+        '--policy', 'latest', '--question', 'How many rows after validation?', '--workspace', workspacePath);
+      assert.equal(latest.revision, 6);
+      assert.equal(Number(latest.analyses.at(-1).findings[0].result.rows[0][0]), 2);
+      assert.deepEqual(await cliCall('project', 'list', '--workspace', workspacePath), [latest]);
+      const historic = await cliCall('project', 'get', created.id, '--revision', '1', '--workspace', workspacePath);
+      assert.deepEqual(historic, created);
+      const links = await call('resource_link', { resource: { kind: 'project', id: created.id, revision: 2 } });
+      const shown = await cliCall('show', `project:${created.id}`, '--revision', '2', '--workspace', workspacePath);
+      assert.deepEqual(links.structuredContent, { url: shown.url, uri: shown.uri });
+      assert.equal(new URL(shown.url).searchParams.get('revision'), '2');
+    });
 
     const catalog = await call('catalog_list');
     assert.equal(catalog.isError, undefined);
@@ -194,6 +249,7 @@ test('stdio MCP uses the running Daemon and preserves fixed references and Works
     expectError(await call('query_sql', { ...dataset, sql: 'DELETE FROM data' }), 'INVALID_QUERY');
     const wrong = await connect(otherPath, token);
     expectError(await wrong.call('catalog_list'), 'FORBIDDEN');
+    expectError(await wrong.call('project_list'), 'FORBIDDEN');
     expectError(await wrong.call('resource_link', { resource: exactReferences[0] }), 'FORBIDDEN');
     expectError(await wrong.call('learn_status'), 'FORBIDDEN');
     expectError(await call('learn_status'), 'NOT_FOUND');

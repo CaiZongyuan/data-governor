@@ -1,0 +1,41 @@
+.lab-chart { min-width: 0; font-variant-numeric: tabular-nums; }
+.lab-chart-key {
+  display: flex;
+  align-items: center;
+  gap: 5px 15px;
+  flex-wrap: wrap;
+  min-height: 24px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lab-chart-key span { display: inline-flex; gap: 6px; align-items: center; }
+.lab-chart-key i { width: 15px; border-top: 2.5px solid; }
+.lab-chart-key i.dash { border-top-style: dashed; }
+.lab-chart-key i.band { height: 9px; border: 0; border-radius: 2px; background: currentColor; opacity: .22; }
+.lab-chart-key button { margin-left: auto; color: var(--link); font-weight: 500; padding: 2px; }
+.lab-chart-key button:hover { text-decoration: underline; }
+.lab-plot {
+  position: relative;
+  min-width: 0;
+  cursor: crosshair;
+  border-radius: 5px;
+  user-select: none;
+  touch-action: pan-y;
+}
+.lab-plot svg { width: 100%; display: block; overflow: visible; }
+.lab-plot svg text { font: 11px var(--font); fill: #566479; }
+.lab-plot-tip {
+  position: absolute;
+  top: 18px;
+  z-index: 1;
+  pointer-events: none;
+  max-width: 82%;
+  padding: 7px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow-raised);
+  font: 12px/1.7 var(--font);
+  overflow-wrap: anywhere;
+}

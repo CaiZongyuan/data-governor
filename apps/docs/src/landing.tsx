@@ -5,6 +5,35 @@ import { Icon } from '@data-governor/ui/icon';
 import { Link, ViewTabs } from './parts.tsx';
 import { StudioPreview } from './studio-preview.tsx';
 import { DataField } from './data-field.tsx';
+import { useState } from 'react';
+import { RiskGrid } from '../../studio/src/lab/RiskGrid.tsx';
+import { planRestock, trainDemand } from '../../../packages/protocol/src/replenishment.ts';
+
+// Standard seed 202603, Central / Tea. The public preview needs only daily totals.
+const sold = [296,273,304,335,328,145,138,698,125,327,278,292,300,246,287,279,316,305,299,306,259,306,281,288,272,285,279,278,278,285,295];
+const stock = [84,47,8,12,33,38,48,15,57,74,45,21,82,32,13,50,24,5,73,56,47,67,88,4,51,20,64,49,69,30,65];
+const model = trainDemand(sold.map((units, i) => ({ day: `2026-03-${String(i + 1).padStart(2, '0')}`, sold: units, stock: stock[i] })));
+
+function RestockPreview() {
+  const [settings, setSettings] = useState({ budget: 20000, unitCost: 10, shortageCost: 8, surplusCost: 2, uplift: 20, quantity: 1800 });
+  const { recommended } = planRestock(model, settings);
+  return <section className="restock-preview" id="simulation">
+    <div className="landing-section-heading">
+      <small>北辰零售　/　中央店茶叶 · 模拟数据</small>
+      <h2>需求涨两成，<br />两万元够备货吗？</h2>
+      <p>点选右侧的预算和需求变化，查看 19 个情景里有多少次会缺货。每个方案都按缺货和积压的平均损失重新优化。</p>
+      <Link to="/docs/projects/#restock">到 Studio 训练模型、调整成本 →</Link>
+    </div>
+    <div className="restock-live">
+      <div className="restock-kpis" aria-live="polite">
+        <div>建议补货<strong>{recommended.quantity.toLocaleString('zh-CN')} 件</strong></div>
+        <div>采购支出<strong>¥{recommended.spend.toLocaleString('zh-CN')}</strong></div>
+        <div>缺货情景<strong data-alert={recommended.risk > .5}>{Math.round(recommended.risk * model.scenarios.length)} / {model.scenarios.length}</strong></div>
+      </div>
+      <RiskGrid model={model} settings={settings} change={change => setSettings({ ...settings, ...change })} />
+    </div>
+  </section>;
+}
 
 const approvedRows = sample.rows.filter(([, label]) => label !== null);
 
@@ -55,19 +84,23 @@ export function Landing() {
       <section className="dg-hero">
           <DataField />
           <h1>Data Governor</h1>
-          <p>你和 Agent 共用的本地数据工作台。<br />从查询、清洗到交付，每个版本都能独立复核。</p>
+          <p>和 Agent 一起，在本机分析数据、训练模型、推演决策。<br />从原始记录到推荐方案，每一步都能回看。</p>
           <div className="dg-actions">
             <Button size="lg" render={<Link to="/docs/studio/" />}>开始使用 <Icon name="arrow-right" data-icon="inline-end" /></Button>
             <Button size="lg" variant="outline" render={<Link to="/docs/agent/" />}><Icon name="terminal" data-icon="inline-start" />接入 Agent</Button>
           </div>
       </section>
       <div className="dg-wrap">
+        <RestockPreview />
         <StudioPreview />
 
         <section className="landing-section split-section">
           <div className="landing-section-heading"><h2>月报差了 124 万，钱去哪了？</h2>
-            <p>在 Studio 接手北辰零售的两份三月月报。用 20 章实操追查重复订单、取消和跨月退款，交付一份能独立复核的对账表。</p>
-            <Button render={<Link to="/docs/learn/" />}>进入实训 <Icon name="arrow-right" /></Button>
+            <p>在对账项目里选中退款，追问“只算到三月底呢？”。用 788 笔跨月退款复核净额变化，或从第一章开始独立调查。</p>
+            <div className="dg-actions">
+              <Button render={<Link to="/docs/projects/" />}>打开项目指南 <Icon name="arrow-right" /></Button>
+              <Button variant="outline" render={<Link to="/docs/learn/" />}>进入 20 章实训</Button>
+            </div>
           </div>
           <dl className="integration-list">
             <div><dt>销售月报 · 订单上报</dt><dd>¥12,800,000.00</dd></div>

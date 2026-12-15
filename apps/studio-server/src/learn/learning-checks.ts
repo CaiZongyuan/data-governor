@@ -2,7 +2,7 @@ import { AppError } from '@data-governor/protocol';
 import type { DatasetRef, QualityRule, QueryResult, Run } from '@data-governor/protocol';
 import type { LearningEvidence, LearningState } from '@data-governor/protocol/learn';
 import type { NorthstarExercise } from '@data-governor/protocol/northstar';
-import type { CatalogAccess } from './http.ts';
+import type { CatalogAccess } from '../../../../packages/daemon/src/http.ts';
 
 export function sourceRefs(state: LearningState, exercise: NorthstarExercise) {
   function ref(key: string) {

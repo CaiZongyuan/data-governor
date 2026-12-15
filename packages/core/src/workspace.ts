@@ -13,6 +13,7 @@ import { LocalStorage } from '@data-governor/storage';
 import type { S3Storage } from '@data-governor/storage/s3';
 import type { DatasetFiles, ManagedTables } from './compute.ts';
 import { transaction } from './database.ts';
+import { projectMigration, ProjectStore } from './projects.ts';
 import { RunStore } from './runs.ts';
 import { remoteSourceMigration, SourceStore } from './sources.ts';
 import type { RemoteSourceAdapter } from './sources.ts';
@@ -127,6 +128,7 @@ const migrations = [
     namespace TEXT NOT NULL,
     approved_by TEXT NOT NULL
   ) STRICT;`,
+  projectMigration,
 ];
 
 const inboxPageSize = 20;
@@ -195,6 +197,7 @@ function acquireWriter(path: string): DatabaseSync {
 }
 
 export class WorkspaceSession {
+  readonly projects: ProjectStore;
   readonly runs: RunStore;
   readonly sources: SourceStore;
   readonly #workspace: Workspace;
@@ -210,6 +213,7 @@ export class WorkspaceSession {
     this.#s3 = s3;
     this.#db = db;
     this.#lock = lock;
+    this.projects = new ProjectStore(db, this, storage);
     this.runs = new RunStore(db, storage, this, tables, s3);
     this.sources = new SourceStore(db, storage, workspace.id);
   }
@@ -246,6 +250,7 @@ export class WorkspaceSession {
       }
       await storage.recoverPythonScratch();
       await session.runs.recover();
+      session.projects.recover();
       return session;
     } catch (error) {
       try {
@@ -552,6 +557,11 @@ export class WorkspaceSession {
       SELECT id FROM dataset_versions WHERE dataset_id = ? ORDER BY version DESC LIMIT 1
     `).get(datasetId);
     return row && this.#datasetVersion({ datasetId, versionId: String(row.id) });
+  }
+
+  datasetVersions(datasetId: string): DatasetVersion[] {
+    return this.#db.prepare(`${datasetVersionRows} AND r.id = ? ORDER BY v.version`)
+      .all(this.#workspace.id, datasetId).map(readDatasetVersion);
   }
 
   // The caller inserts the version and any related records in one transaction.

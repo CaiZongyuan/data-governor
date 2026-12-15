@@ -1,6 +1,6 @@
 # Data Governor
 
-本地运行的数据底座。Studio 提供数据目录、SQL 编辑、治理审批与 Asset 复核。CLI 可按固定版本查询、登记草稿、读取 Run 和获取已批准资产。 [产品与实施计划](docs/data-governor.md)
+Data Governor 是本地运行的数据分析与治理平台。你可以在 Studio 和助手一起调查问题，把页面、指标和计算证据保存到项目，再从 CLI、SDK 或 MCP 打开同一个修订。 [产品与实施计划](docs/data-governor.md)
 
 用户指南从[运行 Studio](docs/guides/studio.md)或[用 CLI 查询](docs/guides/cli-start.md)开始。文档站含产品角色图、架构请求图、治理泳道和对象关系图。安装依赖后运行 `pnpm docs:dev` 预览。 [文档站构建与发布](apps/docs/README.md)
 
@@ -13,9 +13,11 @@ pnpm install --frozen-lockfile
 pnpm studio
 ```
 
-1. 创建或打开本地 Workspace，选定 Parquet 路径并导入，在数据目录查看固定版本、列、Profile 和分页结果。
-2. 在治理流程选定输入与输出，编辑 SQL 和 Contract，登记修订并授权运行。质量检查完成后，从运行记录查看候选和报告，再批准提交。
-3. 在 SQL 编辑器对指定版本运行并保存 Query。在资产页填写来源、许可和交付目录并批准导出。切换到第二个 Workspace 导入目录，再重跑 Query 与适用规则。
+1. 在入口选 **Standard · 10 万单 → 打开对账项目**，查看北辰零售三月销售额 1,280 万元与财务净额 1,156 万元的差额。
+2. 选中退款，向右侧数据助手追问“只算到三月底呢？”。核对净额变化，打开 **查看退款明细**，检查跨月成功的 788 笔退款。
+3. 展开 **处理步骤与输入版本**，核对引用的数据。用 **检查并应用** 预览页面，再决定是否应用修订。 [项目调查与交付](docs/guides/projects.md)
+
+默认的 **北辰 · 本地流程** 使用预设工具和本机数据，可离线完成这项调查。使用通用对话模型时，在启动 Daemon 前配置提供方，再从会话底部选择模型。 [OpenAI、Anthropic 与兼容接口配置](docs/guides/studio.md#assistant-models)
 
 在 Daemon 重启后，用 `node packages/cli/src/cli.ts studio open` 获取新链接。`DG_HOME` 可指定单独的本地 Daemon 目录。
 
@@ -23,15 +25,15 @@ Studio 和 Desktop 在首页显示同一 Daemon 已记住的工作区。要找�
 
 ### 北辰零售实训
 
-在工作区首页选择 **学习中心 · 北辰零售 → Standard → 开始学习**。系统在本机生成 10 万笔虚构订单和配套数据，建立独立工作区。先对照销售 1,280 万元与财务 1,156 万元的三月报表，按任务侧栏运行模板并回答业务判断。第 11 章逐项归因 124 万元差额，第 20 章在独立接收工作区复核交付。Mini 模式使用 1,000 单，核对金额随规模变化。
+在工作区入口选择 **开始调查**，或从对账项目打开 **北辰零售调查任务**。Standard 使用 10 万笔虚构订单，Mini 使用 1,000 单，核对金额随规模变化。第 11 章逐项归因差额，第 18 章保留事故报告并修复数据，第 20 章在独立接收工作区复核交付。
 
-20 章均提供离线讲解、可编辑模板和成果检查。重启后从最近工作区继续，在任务侧栏可选择已解锁章节并在新工作区重练。开始治理前请核对输入和规则，授权运行后检查候选，再批准或退回。使用外部 Agent 时按 [MCP 学习工具说明](docs/mcp.md) 接入。 [实训指南](docs/guides/northstar.md) · [开发与验收计划](docs/p6-northstar-retail.md)
+20 章都可以独立操作，也可以随时点击 **请助手解释** 或 **授权助手准备草稿**。你负责核对证据、授权运行、批准提交和回答业务问题。重启后从最近工作区的 **模板与学习** 继续。 [实训指南](docs/guides/northstar.md) · [MCP 学习工具](docs/mcp.md)
 
 可用 `node examples/northstar/generate.ts <新目录> standard 202603` 独立生成 Parquet 和控制清单。规模参数支持 `mini`、`standard`、`large`、`benchmark`。构建 Studio 时可用 `VITE_DOCS_BASE` 指向现有文档站根地址，为离线讲解增加对应章节的外部链接。
 
 ### 创建 Dashboard
 
-在已有数据集的 Workspace 中打开 **交付 → Dashboard → 新建 Dashboard**。选择数据集和固定版本，在画布中添加表格、柱状图或折线图。在右侧配置字段与聚合，用筛选器或点击图表标记联动其他视图。
+在已有数据集的 Workspace 中打开 **数据看板 → 新建 Dashboard**。选择数据集和固定版本，在画布中添加表格、柱状图或折线图。在右侧配置字段与聚合，用筛选器或点击图表标记联动其他视图。
 
 可在 **Spec** 页查看和编辑支持的 Mosaic Spec。应用修改后点击 **保存 Dashboard**。每次保存生成一个修订，重新打开时恢复该修订的数据版本、布局和已保存的筛选。切换到新的 Dataset Version 需要在编辑器中显式选择。 [Dashboard 设计](docs/data-governor.md#10-studio-与资源编辑器) · [NYC Taxi 样本与复现](examples/nyc-taxi/README.md)
 
@@ -76,7 +78,7 @@ node $cliPath catalog list --workspace $workspacePath --json
 
 Token 按 Workspace 校验，Daemon 重启后需重新签发。授权执行、批准提交、批准导出和导入 Asset 由 Studio 操作者会话完成。Agent 可以读取目录、查询、登记 Pipeline 草稿、查看 Run 和获取已批准的 Asset。 [共用 Skill](skills/open-data/SKILL.md)
 
-Codex 和其他 MCP 客户端可用 stdio 工具读取已授权的 Workspace、执行受限查询并生成固定版本链接。 [stdio MCP 启动与工具说明](docs/mcp.md)
+Codex 和其他 MCP 客户端可在已授权的 Workspace 中查询、发起项目分析、保存草稿并生成固定修订链接。支持 MCP Apps 的宿主还可以内嵌项目结果。第三方应用可向项目 SDK 注入已授权的 `fetch`。 [stdio MCP 启动与工具说明](docs/mcp.md) · [项目 CLI 与 SDK](docs/reference/cli.md#分析项目)
 
 Pi 可加载原生工具获取相同的资源和链接，并在绑定的 Pi 会话中读取操作者提交的反馈。 [Pi 扩展与反馈说明](docs/pi.md)
 

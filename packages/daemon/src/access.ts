@@ -1,26 +1,29 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { relative, resolve } from 'node:path';
-import { apiPrefix, AppError, pythonRoutes, routes } from '@data-governor/protocol';
+import { AppError, pythonRoutes, routes } from '@data-governor/protocol';
 import { dashboardRoutes } from '@data-governor/protocol/dashboard';
 import { learnRoutes } from '@data-governor/protocol/learn';
+import { projectRoutes } from '@data-governor/protocol/project';
 import { feedbackRoutes } from '@data-governor/protocol/feedback';
 import { sourceRoutes } from '@data-governor/protocol/sources';
 import { studioRoutes } from '@data-governor/protocol/studio';
 import type { Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 
-const sessionCookie = 'dg_studio';
+const sessionCookie = 'dg_studio_api';
 const ticketLifetime = 120_000;
 const operatorOnly = new Set<string>([
   routes.health, routes.stop, studioRoutes.launch, studioRoutes.agentToken, feedbackRoutes.submit,
   sourceRoutes.approveLocalHttp, ...Object.values(pythonRoutes),
 ]);
 const studioOnly = new Set<string>([
+  projectRoutes.compile,
   ...Object.values(learnRoutes),
   studioRoutes.startRun, studioRoutes.approveRun, studioRoutes.cancelRun, studioRoutes.exportAsset, studioRoutes.importAsset,
   ...Object.values(dashboardRoutes),
 ]);
 const agentPosts = new Set<string>([
+  projectRoutes.get, projectRoutes.list, projectRoutes.analyze, projectRoutes.save, projectRoutes.validate,
   learnRoutes.state, learnRoutes.act,
   routes.executeQuery, studioRoutes.contents, studioRoutes.profile, studioRoutes.registerPipeline, studioRoutes.getPipeline,
   studioRoutes.getRun, studioRoutes.getQuery, studioRoutes.runSavedQuery, studioRoutes.verifyAsset, studioRoutes.downloadAsset,
@@ -77,7 +80,7 @@ export function createAccess(operatorToken: string) {
       if (authorization !== undefined) {
         const candidate = Buffer.from(authorization);
         if (candidate.length === operator.length && timingSafeEqual(candidate, operator)) {
-          if (studioOnly.has(path)) throw new AppError('FORBIDDEN', 'This operation requires a Studio session.', 403);
+          if (studioOnly.has(path) || path.startsWith('/api/assistant/')) throw new AppError('FORBIDDEN', 'This operation requires a Studio session.', 403);
           if (redemption) requireOrigin(c, origin);
           return;
         }
@@ -134,7 +137,7 @@ export function createAccess(operatorToken: string) {
       }
       const session = randomBytes(32).toString('hex');
       sessions.set(session, new AbortController());
-      setCookie(c, sessionCookie, session, { path: apiPrefix, httpOnly: true, sameSite: 'Strict' });
+      setCookie(c, sessionCookie, session, { path: '/api', httpOnly: true, sameSite: 'Strict' });
     },
   };
 }

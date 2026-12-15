@@ -1,10 +1,12 @@
+import { readFile } from 'node:fs/promises';
 import {
-  actOnLearning, executeQuery, getLearningStatus, getRun, getWorkspaceContents, inspectDataset, resourceLink, runSavedQuery,
+  actOnLearning, executeQuery, getLearningStatus, getRun, getWorkspaceContents, inspectDataset, resourceLink, runSavedQuery, workspaceProjects,
 } from '@data-governor/client';
 import { AppError, datasetRefSchema, queryInputSchema, runSchema, savedQuerySchema } from '@data-governor/protocol';
 import { learningAction } from '@data-governor/protocol/learn';
 import { lessons } from '@data-governor/protocol/lessons';
 import { exercises } from '@data-governor/protocol/northstar';
+import { analyzeSchema, projectSaveSchema, projectSchema } from '@data-governor/protocol/project';
 import { exactResourceSchema } from '@data-governor/protocol/resource';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -13,6 +15,8 @@ import { z } from 'zod';
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const learningWrite = { readOnlyHint: false, openWorldHint: false };
 const pagination = queryInputSchema.pick({ limit: true, offset: true });
+const projectApp = 'ui://data-governor/project.html';
+const projectUI = { ui: { resourceUri: projectApp } };
 
 function currentLesson(state: Awaited<ReturnType<typeof getLearningStatus>>) {
   if (!state) throw new AppError('NOT_FOUND', 'This Workspace has no learning session.', 404);
@@ -47,6 +51,40 @@ async function toolResult(operation: () => Promise<Record<string, unknown>>): Pr
 
 export function createServer(workspacePath: string): McpServer {
   const server = new McpServer({ name: 'data-governor', version: '0.1.0' });
+  const projects = workspaceProjects(workspacePath);
+  const mimeType = 'text/html;profile=mcp-app';
+  const metadata = { ui: { csp: { connectDomains: [], resourceDomains: [] } } };
+  server.registerResource('project-view', projectApp, { mimeType, title: 'Data Governor', _meta: metadata }, async uri => ({
+    contents: [{ uri: uri.href, mimeType, _meta: metadata, text: await readFile(new URL('./project-app.html', import.meta.url), 'utf8') }],
+  }));
+
+  server.registerTool('project_list', {
+    description: 'List project identities, latest revisions and applied revisions in the granted Workspace.',
+    inputSchema: z.strictObject({}),
+    annotations: readOnly,
+  }, () => toolResult(async () => ({ projects: (await projects.list()).map(({ id, name, revision, appliedRevision }) =>
+    ({ id, name, revision, appliedRevision })) })));
+
+  server.registerTool('project_get', {
+    _meta: projectUI,
+    description: 'Read a project with its saved findings, inputs and view definitions. Omit revision to read the latest draft.',
+    inputSchema: projectSchema.pick({ id: true, revision: true }).partial({ revision: true }),
+    annotations: readOnly,
+  }, ({ id, revision }) => toolResult(() => projects.get(id, revision)));
+
+  server.registerTool('project_analyze', {
+    _meta: projectUI,
+    description: 'Run a project analysis and save its findings in a draft using the latest expectedRevision.',
+    inputSchema: analyzeSchema.omit({ workspacePath: true }),
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  }, input => toolResult(() => projects.analyze(input)));
+
+  server.registerTool('project_save', {
+    _meta: projectUI,
+    description: 'Save an existing project draft. Include the definition from project_get, its id and expectedRevision. Publication requires operator review.',
+    inputSchema: projectSaveSchema.required(),
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  }, input => toolResult(() => projects.save(input)));
 
   server.registerTool('learn_status', {
     description: 'Read the active Northstar lesson, its pinned input versions and current evidence. Use its chapter and revision for writes.',
@@ -97,7 +135,7 @@ export function createServer(workspacePath: string): McpServer {
   }, ({ runId }) => toolResult(() => getRun(workspacePath, runId)));
 
   server.registerTool('resource_link', {
-    description: 'Resolve an existing catalog resource to its exact open-data URI and local Studio URL. Provide a versionId for datasets or a revision for Pipelines and Queries.',
+    description: 'Resolve an existing resource to its exact open-data URI and local Studio URL. Provide a versionId for datasets or a revision for Pipelines, Queries and Projects.',
     inputSchema: z.strictObject({ resource: exactResourceSchema }),
     annotations: readOnly,
   }, ({ resource }) => toolResult(() => resourceLink(workspacePath, resource)));

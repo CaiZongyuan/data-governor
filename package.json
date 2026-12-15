@@ -7,9 +7,9 @@
   "engines": { "node": "24.x" },
   "scripts": {
     "dev": "node packages/cli/src/cli.ts",
-    "lint": "oxlint packages tests apps/studio apps/desktop",
+    "lint": "oxlint packages tests apps/studio apps/studio-server apps/desktop",
     "typecheck": "tsc --noEmit && pnpm --filter @data-governor/studio typecheck",
-    "test": "node --test \"packages/**/*.test.*\" \"tests/**/*.test.ts\"",
+    "test": "node --test \"packages/**/*.test.*\" \"tests/**/*.test.ts\" \"apps/studio-server/src/**/*.test.ts\"",
     "verify:governance": "node examples/nyc-taxi/verify-governance.ts",
     "studio": "pnpm --filter @data-governor/studio build && node packages/cli/src/cli.ts studio open",
     "desktop": "pnpm desktop:package && pnpm --filter @data-governor/desktop start",

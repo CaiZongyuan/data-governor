@@ -15,6 +15,8 @@ import type {
 } from '@data-governor/protocol';
 import { savedDashboardSchema, saveDashboardSchema } from '@data-governor/protocol/dashboard';
 import type { SavedDashboard, SaveDashboardInput } from '@data-governor/protocol/dashboard';
+import type { ProjectSave } from '@data-governor/protocol/project';
+import type { ProjectExport, ProjectImport } from '@data-governor/protocol/project-package';
 import { approveHttpInputSchema, importSourceInputSchema, previewSourceInputSchema, registerSourceInputSchema } from '@data-governor/protocol/sources';
 import type { RemoteSourceInput } from '@data-governor/protocol/sources';
 import { assetReleaseSchema } from '@data-governor/protocol/studio';
@@ -22,8 +24,10 @@ import type { AssetRelease, WorkspaceContents } from '@data-governor/protocol/st
 import { computeUnavailable } from './compute.ts';
 import type { CatalogCompute, ManagedTables } from './compute.ts';
 import { WorkspaceSession } from './workspace.ts';
+import { verifyEvidence } from './project-evidence.ts';
 
 export type { CatalogCompute, PythonExecutor } from './compute.ts';
+export { AutomationScheduler } from './automation.ts';
 
 const queryPagination = queryInputSchema.pick({ limit: true, offset: true });
 
@@ -72,6 +76,67 @@ export class Catalog {
 
   async listContents(path: string): Promise<WorkspaceContents> {
     return this.#withWorkspace(path, false, session => session.contents());
+  }
+
+  async listProjects(path: string) {
+    return this.#withWorkspace(path, false, session => session.projects.list());
+  }
+
+  async listWorkspaceMetrics(path: string) {
+    return this.#withWorkspace(path, false, session => session.projects.workspaceMetrics());
+  }
+
+  async datasetVersions(path: string, datasetId: string) {
+    const id = validate(datasetVersionSchema.shape.datasetId.safeParse(datasetId), 'The Dataset ID must be a UUID.');
+    return this.#withWorkspace(path, false, session => session.datasetVersions(id.toLowerCase()));
+  }
+
+  async getProject(path: string, id: string, revision?: number) {
+    return this.#withWorkspace(path, false, session => session.projects.get(id, revision));
+  }
+
+  async projectHistory(path: string, id: string) {
+    return this.#withWorkspace(path, false, session => session.projects.history(id));
+  }
+
+  async saveProject(path: string, input: ProjectSave) {
+    return this.#withWorkspace(path, false, session => session.projects.save(input));
+  }
+
+  async registerProjectFiles(path: string, id: string, expectedRevision: number) {
+    return this.#withWorkspace(path, false, session => session.projects.registerFiles(id, expectedRevision));
+  }
+
+  async restoreProject(path: string, id: string, revision: number, expectedRevision: number) {
+    return this.#withWorkspace(path, false, session => session.projects.restore(id, revision, expectedRevision));
+  }
+
+  async validateProject(path: string, input: ProjectSave) {
+    const current = input.id ? await this.getProject(path, input.id) : undefined;
+    const previous = current?.appliedRevision ? await this.getProject(path, current.id, current.appliedRevision) : undefined;
+    return verifyEvidence(path, input, previous, request => this.queryDataset(request), false);
+  }
+
+  async publishProject(path: string, id: string, expectedRevision: number) {
+    return this.#withWorkspace(path, false, async session => {
+      const project = session.projects.get(id);
+      if (project.revision !== expectedRevision) throw new AppError('REVISION_CONFLICT', 'The project revision changed.', 409);
+      if (project.appliedRevision !== expectedRevision && project.origin?.kind !== 'snapshot') {
+        const previous = project.appliedRevision ? session.projects.get(id, project.appliedRevision) : undefined;
+        const issues = await verifyEvidence(path, project, previous, request => this.queryDataset(request), true);
+        if (issues.length) throw new AppError('INVALID_PROJECT', issues.join('\n'), 422);
+      }
+      // Recheck the revision inside publish after the asynchronous queries.
+      return session.projects.publish(id, expectedRevision);
+    });
+  }
+
+  async exportProject(path: string, input: ProjectExport) {
+    return this.#withWorkspace(path, false, session => session.projects.export(input, this.#compute));
+  }
+
+  async importProject(path: string, input: ProjectImport) {
+    return this.#withWorkspace(path, false, session => session.projects.import(input, this.#compute));
   }
 
   async attachPiSession(path: string, sessionId: string) {

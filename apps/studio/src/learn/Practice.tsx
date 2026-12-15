@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { QualityRule } from '@data-governor/protocol';
-import type { LearningEvidence, LearningState } from '@data-governor/protocol/learn';
+import type { LearningEvidence } from '@data-governor/protocol/learn';
 import { incidentSql, type NorthstarExercise } from '@data-governor/protocol/northstar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,12 +39,12 @@ function Rule({ rule, change, remove }: { rule: QualityRule; change(next: Qualit
   </fieldset>;
 }
 
-function label(chapter: number, pipeline: boolean, failed: boolean) {
-  if (chapter === 16) return '保存看板与查询';
-  if (chapter === 18) return failed ? '登记修复流程' : '登记事故流程';
-  if (chapter === 12) return '复用月报流程';
-  return pipeline ? '登记治理流程' : '运行并保存查询';
-}
+const tasks = [
+  '核对两份月报', '清点记录与订单', '追踪订单 1', '按渠道复算销售额', '核对重发与复购',
+  '分清散客与异常单', '归类取消和退款', '登记异常拦截规则', '登记有效订单清洗流程', '核对拆分付款与多笔退款',
+  '登记门店对账流程', '复用月报流程', '比较门店销售强度', '计算会员复购率', '核查缺货与漏报',
+  '保存门店看板与查询', '登记四月月报流程', '登记事故流程', '追踪受影响的批次', '核对待交付的门店月报',
+];
 
 export function Practice({ exercise, evidence, busy, act, completed, onDirty }: {
   exercise: NorthstarExercise; evidence?: LearningEvidence; busy: boolean; act(action: Action): void; completed: boolean; onDirty(dirty: boolean): void;
@@ -61,12 +61,14 @@ export function Practice({ exercise, evidence, busy, act, completed, onDirty }: 
   const changed = sql !== savedSql || JSON.stringify(contract) !== JSON.stringify(evidence?.pipeline?.contract);
   const candidate = evidence?.run?.status === 'awaiting_approval';
   const immutable = completed || candidate || chapter === 12;
-  useEffect(() => { onDirty(Boolean(savedSql) && changed); }, [savedSql, changed, onDirty]);
+  useEffect(() => { onDirty(changed && (draft !== undefined || rules !== undefined)); }, [draft, rules, changed, onDirty]);
   return <form className="lesson-practice" onSubmit={event => {
     event.preventDefault();
     act(chapter === 12 ? { action: 'practice' } : { action: 'practice', sql, contract });
   }}>
-    <fieldset disabled={busy || immutable}>
+    <details>
+      <summary>处理步骤与 SQL</summary>
+      <fieldset disabled={busy || immutable}>
       <details>
         <summary>SQL {immutable ? '快照' : '模板'} · {table}{output && ` → ${output}`}</summary>
         <textarea aria-label="练习 SQL" rows={10} spellCheck={false} value={sql} onChange={event => setDraft(event.target.value)} />
@@ -82,10 +84,12 @@ export function Practice({ exercise, evidence, busy, act, completed, onDirty }: 
           id: `rule-${crypto.randomUUID().slice(0, 6)}`, column: '', severity: 'error', kind: 'not-null',
         }])}><Icon name="plus" />添加规则</Button>}
       </details>}
-    </fieldset>
+      </fieldset>
+    </details>
     {savedSql && changed && <p role="status" className="muted">模板已修改，请重新运行查询或登记流程。</p>}
+    <div className="actions">
     {!completed && !candidate && <Button disabled={busy || !sql.trim()} type="submit" variant={savedSql && !changed ? 'outline' : 'default'}>
-      <Icon name={output ? 'workflow' : 'play'} />{label(chapter, Boolean(output), failed)}
+      <Icon name={output ? 'workflow' : 'play'} />{chapter === 18 && failed ? '登记修复流程' : tasks[chapter - 1]}
     </Button>}
     {!completed && evidence?.pipeline && !candidate && !evidence.passed && !repair && <Button type="button" disabled={busy || changed}
       onClick={() => act({ action: 'run' })}>授权运行 r{evidence.pipeline.revision}</Button>}
@@ -96,32 +100,6 @@ export function Practice({ exercise, evidence, busy, act, completed, onDirty }: 
     </Button>}
     {chapter === 20 && savedSql && !evidence?.asset && <Button type="button" disabled={busy || changed}
       onClick={() => act({ action: 'verify' })}>批准导出并在接收端复核</Button>}
+    </div>
   </form>;
-}
-
-export function AgentTask({ state, goal }: { state: LearningState; goal: string }) {
-  const [message, setMessage] = useState('');
-  const request = state.mode === 'coach'
-    ? '请用数据证据解释判断依据，提出一个问题，用 learn_feedback 留下点评。由我操作。'
-    : '请用 learn_practice 准备草稿，以 learn_feedback 说明证据与影响。由我接手、授权和审批。';
-  const task = `请调用 learn_status 确认北辰零售工作区 ${state.workspacePath} 和第 ${state.chapter} 章。${goal}${request}`;
-  const setup = `$workspacePath = '${state.workspacePath.replaceAll("'", "''")}'
-$grant = node packages/cli/src/cli.ts agent token --workspace $workspacePath --json | ConvertFrom-Json
-$env:DG_AGENT_TOKEN = $grant.token`;
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setMessage('已复制');
-    } catch {
-      setMessage('请选中文字并复制');
-    }
-  }
-  return <div className="lesson-agent">
-    <div className="actions"><Button size="sm" variant="outline" onClick={() => copy(task)}>复制 Agent 任务</Button><span role="status">{message}</span></div>
-    <details><summary>任务与 MCP 接入</summary><p>{task}</p>
-      <p>在仓库根目录的 PowerShell 签发令牌，使用同一终端启动客户端。</p>
-      <pre>{setup}</pre><Button size="sm" variant="outline" onClick={() => copy(setup)}>复制令牌命令</Button>
-      <p>MCP 子进程命令</p><pre>node packages/mcp/src/main.ts --workspace "{state.workspacePath}"</pre>
-    </details>
-  </div>;
 }

@@ -58,7 +58,7 @@ export function DocsHome({ sourceRoot }: { sourceRoot: string }) {
   return <PortalPage page="home" title="Data Governor 文档" intro="从本地数据开始，或将已有的工作区接入你的 Agent。">
     <nav className="guide-links" aria-label="开始使用">
       <Link to="/docs/studio/"><Icon name="folder-open" /><strong>启动 Studio</strong><span>导入第一个数据集</span><Icon name="arrow-right" /></Link>
-      <Link to="/docs/agent/"><Icon name="terminal" /><strong>接入 Agent</strong><span>授权 Codex 或 Pi</span><Icon name="arrow-right" /></Link>
+      <Link to="/docs/projects/"><Icon name="layout-grid" /><strong>分析项目</strong><span>和助手核对跨月退款</span><Icon name="arrow-right" /></Link>
       <Link to="/docs/learn/"><Icon name="play" /><strong>北辰零售实训</strong><span>用 20 章案例学治理</span><Icon name="arrow-right" /></Link>
     </nav>
     <h2 className="map-title">系统地图</h2>

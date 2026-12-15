@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>项目修订</title>
+  <style>
+    :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 16%, transparent); }
+    body { margin: 0; padding: 12px; font: 14px/1.5 Inter, system-ui, sans-serif; overflow-wrap: anywhere; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h1 { font-size: 17px; margin: 0; flex: 1 1 160px; }
+    select { min-width: 0; max-width: 100%; padding: 6px; font: inherit; border: 1px solid var(--line); border-radius: 4px; }
+    main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 14px; }
+    section { min-width: 0; }
+    h2, p { margin: 0 0 6px; font-size: 14px; }
+    strong { font-size: 19px; font-variant-numeric: tabular-nums; color: light-dark(#1759ab, #8ec1ff); }
+    small { opacity: .76; }
+    .results { max-height: 260px; overflow: auto; }
+    table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-variant-numeric: tabular-nums; }
+    th, td { padding: 6px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+    th { position: sticky; top: 0; background: Canvas; }
+    summary { cursor: pointer; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    @media (max-width: 560px) { main { display: block; } section { margin-bottom: 14px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>正在读取项目…</h1>
+    <small></small>
+    <select hidden aria-label="项目页面"></select>
+  </header>
+  <main aria-live="polite"></main>
+  <script>
+    const title = document.querySelector('h1');
+    const revision = document.querySelector('small');
+    const pages = document.querySelector('select');
+    const main = document.querySelector('main');
+    const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 });
+
+    function element(tag, text) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text ?? '—';
+      return node;
+    }
+
+    function table(columns, rows) {
+      const container = element('div');
+      container.className = 'results';
+      container.tabIndex = 0;
+      const result = element('table');
+      const header = result.createTHead().insertRow();
+      for (const column of columns) header.append(element('th', column.name));
+      const body = result.createTBody();
+      for (const row of rows) {
+        const entry = body.insertRow();
+        for (const value of row) entry.append(element('td', value));
+      }
+      container.append(result);
+      return container;
+    }
+
+    function blockContent(block, evidence) {
+      if (block.type === 'text') return element('p', block.text);
+      if (!evidence) return element('p', '未绑定分析发现');
+      const { analysis, finding } = evidence;
+      const { columns, rows } = finding.result;
+      const index = name => columns.findIndex(column => column.name === name);
+      const selected = block.filter ? rows.filter(row => String(row[index(block.filter.field)]) === block.filter.value) : rows;
+      if (block.type === 'metric') {
+        const value = selected[0]?.[index(block.field)];
+        if (value == null || !Number.isFinite(Number(value))) return element('strong', value ?? '—');
+        if (block.unit === 'cents') return element('strong', '¥' + number.format(Number(value) / 100));
+        return element('strong', number.format(Number(value)) + (block.unit === 'percent' ? '%' : ''));
+      }
+      if (block.type === 'evidence') {
+        const details = element('details');
+        details.append(element('summary', finding.summary || analysis.question), element('small', analysis.createdAt));
+        for (const line of analysis.trace) details.append(element('p', line));
+        details.append(element('pre', finding.sql));
+        return details;
+      }
+      return selected.length ? table(columns, selected) : element('p', '没有匹配的结果');
+    }
+
+    function render(result) {
+      main.replaceChildren();
+      pages.replaceChildren();
+      pages.hidden = true;
+      revision.textContent = '';
+      const project = result?.structuredContent;
+      if (result?.isError || !Array.isArray(project?.views) || !Array.isArray(project.analyses)) {
+        title.textContent = project?.message || '无法读取项目修订';
+        return;
+      }
+      title.textContent = project.name;
+      revision.textContent = '修订 ' + project.revision;
+      const findings = new Map();
+      for (const analysis of project.analyses) {
+        for (const finding of analysis.findings) findings.set(finding.id, { analysis, finding });
+      }
+      for (const view of project.views) pages.append(element('option', view.title));
+      pages.hidden = project.views.length === 0;
+      pages.selectedIndex = project.views.length - 1;
+      pages.onchange = () => {
+        main.replaceChildren();
+        const view = project.views[pages.selectedIndex];
+        if (!view?.blocks.length) main.append(element('p', '此页面暂无组件'));
+        for (const block of view?.blocks ?? []) {
+          const section = element('section');
+          section.style.gridColumn = 'span ' + block.width;
+          section.append(element('h2', block.title), blockContent(block, findings.get(block.findingId)));
+          main.append(section);
+        }
+      };
+      pages.onchange();
+    }
+
+    const send = message => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+    const observer = new ResizeObserver(() => send({ method: 'ui/notifications/size-changed', params: { height: document.body.offsetHeight } }));
+    function receive(event) {
+      const data = event.data;
+      if (event.source !== window.parent || data?.jsonrpc !== '2.0') return;
+      if (data.id === 1 && data.result) {
+        send({ method: 'ui/notifications/initialized', params: {} });
+        observer.observe(document.body);
+      } else if (data.method === 'ui/notifications/tool-result') {
+        render(data.params);
+      } else if (data.method === 'ui/resource-teardown' || data.method === 'ping') {
+        if (data.method === 'ui/resource-teardown') {
+          observer.disconnect();
+          window.removeEventListener('message', receive);
+        }
+        send({ id: data.id, result: {} });
+      }
+    }
+    window.addEventListener('message', receive);
+    send({ id: 1, method: 'ui/initialize', params: {
+      appInfo: { name: 'data-governor', version: '0.1.0' }, appCapabilities: {}, protocolVersion: '2026-01-26',
+    } });
+  </script>
+</body>
+</html>

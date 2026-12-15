@@ -29,7 +29,7 @@ export const systemNodes: GraphNode[] = [
   moduleNode('mcp', 400, 0, '操作入口', 'stdio / JSON-RPC', '从标准输入接收工具调用，用 Workspace 凭据读取目录、运行受限查询和生成深链。', '/docs/mcp/'),
   moduleNode('pi', 600, 0, '操作入口', '会话扩展', '把 Workspace 和 Pi session UUID 带到 Daemon。操作者提交的反馈返回绑定会话。', '/docs/pi/'),
   moduleNode('client', 400, 102, '请求层', '发现与 HTTP', '读取本地 Daemon 的发现记录，附上对应身份并解析协议响应。CLI、stdio MCP 和 Pi 使用这个适配层。', '/docs/agent/'),
-  moduleNode('daemon', 200, 204, '进程边界', '本地服务', '验证会话、Workspace 范围和请求输入，再交给领域层。Daemon 退出时，同一进程内的 Studio 服务和会话一并结束。', '/docs/decisions/local-writes/'),
+  moduleNode('daemon', 200, 204, '进程边界', '本地服务', '校验身份和 Workspace 范围，协调项目修订、任务执行与版本提交。Studio 的助手服务按需在独立进程运行，通过平台核验工具请求。', '/docs/decisions/local-writes/'),
   moduleNode('core', 400, 312, '领域层', '版本与治理', '管理 Dataset Version 和定义修订。在批准时核对目标版本，使用同一事务登记提交结果与 Run 状态。', '/docs/decisions/version-conflicts/'),
   moduleNode('catalog', 0, 424, '执行与存储', '持久目录', '保存元数据、修订、运行状态和提交意图，用于重启恢复与核对。', '/docs/decisions/local-writes/'),
   moduleNode('compute', 200, 424, '执行与存储', 'SQL 与质量检查', '在受限查询连接中读取固定版本。治理候选由独立步骤检查，输出质量报告。', '/docs/workflow/'),

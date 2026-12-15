@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { learnRoutes, type LearningAction, type LearningCreate, type LearningState } from '@data-governor/protocol/learn';
+import { lessons } from '@data-governor/protocol/lessons';
+import { projectRoutes, type Project } from '@data-governor/protocol/project';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
 import { request } from '@/api';
 import { Icon } from '@/components/icons';
@@ -11,7 +13,9 @@ import './learn.css';
 
 type Enter = (workspacePath: string) => void;
 
-export function LearningStart({ enter, replay }: { enter: Enter; replay?: LearningState }) {
+export function LearningStart({ enter, replay, openProject, openLab }: {
+  enter: Enter; replay?: LearningState; openProject?(path: string, id: string): void; openLab?(path: string, id: string): void;
+}) {
   const [scale, setScale] = useState<LearningCreate['scale']>(replay?.scale ?? 'standard');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -19,7 +23,7 @@ export function LearningStart({ enter, replay }: { enter: Enter; replay?: Learni
   const pending = useRef<string | undefined>(undefined);
   const key = `northstar.create.${JSON.stringify([scale, replay?.workspacePath, replay?.chapter])}`;
 
-  async function start() {
+  async function start(inProject = false, lab = false) {
     setBusy(true);
     setError(undefined);
     try {
@@ -31,9 +35,12 @@ export function LearningStart({ enter, replay }: { enter: Enter; replay?: Learni
       }
       const body: LearningCreate = { requestId: pending.current, scale, from: replay?.workspacePath, chapter: replay?.chapter };
       const state = await request<LearningState>(learnRoutes.create, body);
+      const project = inProject ? await northstar(state) : undefined;
       try { sessionStorage.removeItem(key); } catch {}
       pending.current = undefined;
-      enter(state.workspacePath);
+      if (project && lab && openLab) openLab(state.workspacePath, project.id);
+      else if (project && openProject) openProject(state.workspacePath, project.id);
+      else enter(state.workspacePath);
     } catch (cause) {
       setError(cause);
     } finally {
@@ -41,9 +48,9 @@ export function LearningStart({ enter, replay }: { enter: Enter; replay?: Learni
     }
   }
 
-  const action = <Button disabled={busy} onClick={start}>
+  const action = <Button variant={openProject ? 'outline' : 'default'} disabled={busy} onClick={() => start()}>
     <Icon name={error ? 'rotate-ccw' : 'play'} />
-    {busy ? '正在准备数据…' : error ? '重试' : replay ? '确认重练' : '开始学习'}
+    {busy ? '正在准备数据…' : error ? '重试' : replay ? '确认重练' : '开始调查'}
   </Button>;
   if (replay) return <>
     <Button size="sm" variant="ghost" onClick={() => setConfirm(true)}><Icon name="rotate-ccw" />在新工作区重练</Button>
@@ -59,8 +66,14 @@ export function LearningStart({ enter, replay }: { enter: Enter; replay?: Learni
       </DialogContent>
     </Dialog>
   </>;
-  return <section className="learn-start" aria-label="学习中心">
-    <div><h2>学习中心 · 北辰零售</h2><p>销售和财务交来两份不同的月报。CEO 想知道差额去了哪里。</p></div>
+  return <>
+    {openLab && <section className="lab-entry">
+      <div><small>北辰零售 · 决策实验室</small><h2>下周订多少货，才不会压太多库存？</h2>
+        <p>用 31 天模拟销量训练模型，调整预算，比较缺货和积压的代价。</p></div>
+      <Button disabled={busy} onClick={() => start(true, true)}>模拟补货 <Icon name="arrow-right" /></Button>
+    </section>}
+    <section className="learn-start" aria-label="北辰零售调查模板">
+    <div><h2>北辰零售 · 3 月销售对账</h2><p>销售和财务的月报为什么相差 {scale === 'standard' ? '124 万元' : '这么多'}？</p></div>
     <div className="actions">
       <select aria-label="练习规模" disabled={busy} value={scale} onChange={event => {
         setScale(event.target.value as LearningCreate['scale']);
@@ -70,15 +83,30 @@ export function LearningStart({ enter, replay }: { enter: Enter; replay?: Learni
         <option value="standard">Standard · 10 万单</option><option value="mini">Mini · 1,000 单</option>
       </select>
       {action}
+      {openProject && <Button disabled={busy} onClick={() => start(true)}>打开对账项目 <Icon name="arrow-right" /></Button>}
     </div>
     <ErrorNotice error={error} />
-  </section>;
+    </section>
+  </>;
 }
 
 export type Action = Omit<LearningAction, 'workspacePath' | 'chapter' | 'revision'> & { chapter?: number };
 
-export function LearningWorkspace({ data, active, refresh, enter, children }: {
-  data: WorkspaceContents; active: boolean; refresh(): Promise<void>; enter: Enter; children: ReactNode;
+function usesLessonData(project: Project, state: LearningState) {
+  return project.origin?.kind !== 'snapshot' && ['orders', 'refunds'].every(key =>
+    state.datasets[key] && project.bindings[key]?.versionId === state.datasets[key].versionId);
+}
+
+async function northstar(state: LearningState) {
+  const { workspacePath, datasets } = state;
+  const projects = await request<Project[]>(projectRoutes.list, { workspacePath });
+  return projects.find(item => usesLessonData(item, state)) ??
+    await request<Project>(projectRoutes.create, { workspacePath, name: '北辰零售', template: 'northstar', bindings: datasets });
+}
+
+export function LearningWorkspace({ data, refresh, enter, ask, update, projects, openProject }: {
+  data: WorkspaceContents; refresh(): Promise<void>; enter: Enter; ask(text: string): void; update: number;
+  projects: Project[]; openProject(project: Project): void;
 }) {
   const workspacePath = data.workspace.path;
   const [state, setState] = useState<LearningState | null>();
@@ -93,7 +121,7 @@ export function LearningWorkspace({ data, active, refresh, enter, children }: {
       if (current) setState(result);
     }, cause => { if (current) setError(cause); }).finally(() => { if (current) setBusy(false); });
     return () => { current = false; };
-  }, [workspacePath, attempt]);
+  }, [workspacePath, attempt, update]);
 
   async function act(action: Action) {
     if (!state || busy) return;
@@ -102,9 +130,10 @@ export function LearningWorkspace({ data, active, refresh, enter, children }: {
     try {
       const result = await request<LearningState>(learnRoutes.act, { workspacePath, revision: state.revision, chapter: state.chapter, ...action });
       setState(result);
-      if (action.action !== 'mode') {
+      if (action.action === 'mode' && action.mode === 'delegate') {
+        ask(`请为北辰零售第 ${state.chapter} 章准备草稿。${lessons[state.chapter - 1].goal} 请用 learn_practice 生成并用 learn_feedback 说明证据和影响，运行授权和审批由我处理。`);
+      } else {
         void refresh().catch(() => {});
-        if (!active) enter(workspacePath);
       }
     } catch (cause) {
       setError(cause);
@@ -120,9 +149,14 @@ export function LearningWorkspace({ data, active, refresh, enter, children }: {
   };
   const notice = <ErrorNotice error={error} action={<Button size="sm" variant="outline" onClick={reload}>刷新进度</Button>} />;
   if (!state) {
-    if (!active) return children;
-    return <><PageHeading title="学习中心" />{notice}{!error && (state === null ? <LearningStart enter={enter} /> : <Busy />)}</>;
+    return <><PageHeading title="模板与学习" />{notice}{!error && (state === null ? <LearningStart enter={enter} /> : <Busy />)}</>;
   }
-  return <Lesson key={state.chapter} {...{ state, data, active, busy, act, reload, notice }}
-    replay={<LearningStart enter={enter} replay={state} />}>{children}</Lesson>;
+  const project = projects.find(item => usesLessonData(item, state));
+  return <>
+    <Button className="lesson-project" size="sm" variant="outline" disabled={busy} onClick={async () => {
+      try { openProject(project ?? await northstar(state)); } catch (cause) { setError(cause); }
+    }}><Icon name="folder-open" />打开对账项目</Button>
+    <Lesson key={state.chapter} {...{ state, data, busy, act, reload, notice, ask }}
+      replay={<LearningStart enter={enter} replay={state} />} />
+  </>;
 }
