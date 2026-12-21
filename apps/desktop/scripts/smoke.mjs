@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { marker, windows } from './platform.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { statusDaemon, stopDaemon } from '@data-governor/client';
@@ -53,20 +54,19 @@ async function openPage(socketUrl) {
   };
 }
 
-if (process.platform !== 'win32') throw new Error('Run the package smoke test on Windows.');
-const executable = process.argv[2] ?? await readFile(new URL('../dist/latest-win-x64.txt', import.meta.url), 'utf8');
-for (const filename of ['supervisor.py', 'windows_job.py']) {
+const executable = process.argv[2] ?? await readFile(marker, 'utf8');
+if (windows) for (const filename of ['supervisor.py', 'windows_job.py']) {
   const source = new URL(`../../../packages/daemon/src/python/${filename}`, import.meta.url);
   const packaged = join(dirname(executable), 'resources', 'backend', 'packages', 'daemon', 'src', filename);
   assert.deepEqual(await readFile(packaged), await readFile(source));
 }
 const systemRoot = process.env.SystemRoot;
-assert.ok(systemRoot);
+if (windows) assert.ok(systemRoot);
 const temp = resolve(tmpdir());
 const home = await mkdtemp(join(temp, 'data-governor-desktop-'));
 process.env.DG_HOME = home;
 delete process.env.DG_AGENT_TOKEN;
-const env = { ...process.env, PATH: join(systemRoot, 'System32'), NODE_OPTIONS: undefined, NODE_PATH: undefined };
+const env = { ...process.env, PATH: windows ? join(systemRoot, 'System32') : '/usr/bin:/bin', NODE_OPTIONS: undefined, NODE_PATH: undefined };
 const portFile = join(home, 'desktop', 'DevToolsActivePort');
 const workspace = join(home, 'workspace');
 const parquet = join(home, 'tiny.parquet');
@@ -160,7 +160,7 @@ try {
   }, 'the candidate', 30_000);
   assert.equal(candidate.status, 'awaiting_approval');
   assert.equal(candidate.report.rowCount, 2);
-  if (process.env.DG_TEST_PYTHON) {
+  if (windows && process.env.DG_TEST_PYTHON) {
     const script = fileURLToPath(new URL('../../../tests/fixtures/python-pipeline.py', import.meta.url));
     const hash = createHash('sha256').update(await readFile(script)).digest('hex');
     const { environmentId, scriptSha256, environmentSha256 } = cli(['python', 'prepare', script, '--python', process.env.DG_TEST_PYTHON,

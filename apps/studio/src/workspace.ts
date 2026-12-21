@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DatasetVersion, Workspace } from '@data-governor/protocol';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
@@ -8,7 +9,7 @@ const recentKey = 'data-governor.studio.recent-workspaces';
 export function workspaceName(path: string) {
   const name = path.split(/[\\/]+/).filter(Boolean).at(-1) ?? path;
   const training = /^北辰零售-([0-9a-f]{8})-[0-9a-f-]{27}$/i.exec(name);
-  return training ? `北辰零售 · ${training[1]}` : name;
+  return training ? t('北辰零售 · {0}', training[1]) : name;
 }
 
 export function recentWorkspaces(): Workspace[] {

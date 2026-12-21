@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Workspace } from '@data-governor/protocol';
@@ -25,7 +26,7 @@ export function WorkspaceDialog({ mode, recent, close, opened }: {
   const [discovery, setDiscovery] = useState<WorkspaceDiscovery>();
   const creating = mode === 'create';
   const discovering = mode === 'discover';
-  const title = { create: '创建工作区', receive: '选择接收工作区', discover: '查找已有工作区', open: '打开工作区' }[mode];
+  const title = { create: t('创建工作区'), receive: t('选择接收工作区'), discover: t('查找已有工作区'), open: t('打开工作区') }[mode];
 
   async function run(action: () => Promise<void>) {
     if (pending) return;
@@ -59,16 +60,16 @@ export function WorkspaceDialog({ mode, recent, close, opened }: {
     <DialogContent showCloseButton={!pending}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{discovering ? '扫描这个目录及其下三层目录，找回以前创建的工作区。'
-          : creating ? '选择用于存放目录与数据的本地路径。' : '输入本机上已有工作区的路径。'}</DialogDescription>
+        <DialogDescription>{discovering ? t('扫描这个目录及其下三层目录，找回以前创建的工作区。')
+          : creating ? t('选择用于存放目录与数据的本地路径。') : t('输入本机上已有工作区的路径。')}</DialogDescription>
       </DialogHeader>
       <form onSubmit={submit} className="studio-form">
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="workspace-path">{discovering ? '要查找的目录' : '工作区路径'}</FieldLabel>
+            <FieldLabel htmlFor="workspace-path">{discovering ? t('要查找的目录') : t('工作区路径')}</FieldLabel>
             <Input id="workspace-path" value={path} onValueChange={value => { setPath(value); setDiscovery(undefined); }} required disabled={pending}
-              placeholder={'C:\\Data\\workspace'} autoComplete="off" spellCheck={false} aria-describedby="workspace-path-help" />
-            <FieldDescription id="workspace-path-help">路径相对于本机 Daemon，建议使用绝对路径。</FieldDescription>
+              placeholder={/Windows/.test(navigator.userAgent) ? 'C:\\Data\\workspace' : '/data/workspace'} autoComplete="off" spellCheck={false} aria-describedby="workspace-path-help" />
+            <FieldDescription id="workspace-path-help">{t('路径相对于本机 Daemon，建议使用绝对路径。')}</FieldDescription>
           </Field>
         </FieldGroup>
         {!creating && <div className="compact-list">
@@ -78,12 +79,12 @@ export function WorkspaceDialog({ mode, recent, close, opened }: {
             <span><strong>{workspaceName(workspace.path)}</strong><small>{workspace.path}</small></span>
           </Button>)}
         </div>}
-        {discovery && <p className="muted" role="status">{discovery.workspaces.length ? `找到 ${discovery.workspaces.length} 个工作区。` : '未找到工作区。'}
-          {discovery.truncated && '已达到扫描上限，可选择更具体的目录继续查找。'}</p>}
+        {discovery && <p className="muted" role="status">{discovery.workspaces.length ? t('找到 {0} 个工作区。', discovery.workspaces.length) : t('未找到工作区。')}
+          {discovery.truncated && t('已达到扫描上限，可选择更具体的目录继续查找。')}</p>}
         <ErrorNotice error={error} />
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={pending} onClick={close}>取消</Button>
-          <Button type="submit" disabled={pending || !path.trim()}>{discovering ? '查找' : pending ? '正在打开…' : creating ? '创建' : '打开'}</Button>
+          <Button type="button" variant="outline" disabled={pending} onClick={close}>{t('取消')}</Button>
+          <Button type="submit" disabled={pending || !path.trim()}>{discovering ? t('查找') : pending ? t('正在打开…') : creating ? t('创建') : t('打开')}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

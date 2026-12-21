@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { Type } from '@uwdata/flechette';
 import type { Table } from '@uwdata/flechette';
 
@@ -10,22 +11,22 @@ type Cell = { value: Scalar; type: ArrowType };
 export function readRows(table: Table, names: string[], limit: number, valueBytes: number) {
   const { fields } = table.schema;
   if (table.numRows > limit || fields.length !== names.length || fields.some((field, index) => field.name !== names[index])) {
-    throw new Error('Arrow IPC 返回的字段或行数与视图不匹配。');
+    throw new Error(t('Arrow IPC 返回的字段或行数与视图不匹配。'));
   }
   for (const { type } of fields) {
     switch (type.typeId) {
       case Type.Null: case Type.Int: case Type.Float: case Type.Decimal: case Type.Bool:
       case Type.Date: case Type.Timestamp: case Type.Utf8: case Type.LargeUtf8: break;
-      default: throw new Error('Arrow IPC 包含此视图不支持的字段类型。');
+      default: throw new Error(t('Arrow IPC 包含此视图不支持的字段类型。'));
     }
   }
   return Array.from({ length: table.numRows }, (_, row) => fields.map(({ type }, index): Cell => {
     const value: unknown = table.getChildAt(index).get(row);
-    if (typeof value === 'string' && encoder.encode(value).byteLength > valueBytes) throw new Error('Arrow IPC 字段值超过大小限制。');
+    if (typeof value === 'string' && encoder.encode(value).byteLength > valueBytes) throw new Error(t('Arrow IPC 字段值超过大小限制。'));
     if (value === null || typeof value === 'number' || typeof value === 'string' || typeof value === 'bigint' || typeof value === 'boolean') {
       return { value, type };
     }
-    throw new Error('Arrow IPC 字段值无效。');
+    throw new Error(t('Arrow IPC 字段值无效。'));
   }));
 }
 
@@ -68,7 +69,7 @@ export function chartNumber(cell: Cell): number | null {
   } else if (typeof value === 'bigint' && value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER)) {
     return Number(value);
   }
-  throw new Error('聚合值超出图表可显示的数值范围。');
+  throw new Error(t('聚合值超出图表可显示的数值范围。'));
 }
 
 export function filterValue(cell: Cell): string | number | boolean | null | undefined {

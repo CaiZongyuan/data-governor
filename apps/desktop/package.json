@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "package:win": "node scripts/package-windows.mjs",
-    "smoke:win": "node scripts/smoke-windows.mjs",
+    "package": "node scripts/package.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "package:win": "node scripts/package.mjs",
+    "smoke:win": "node scripts/smoke.mjs",
     "start": "node scripts/start.mjs"
   },
   "devDependencies": {

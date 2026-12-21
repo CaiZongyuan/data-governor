@@ -27,10 +27,10 @@ const edit = z.object({
   id, expectedRevision: revision, instruction: z.string().trim().min(1).max(4000),
   viewId: z.string().optional(), componentId: z.string().optional(),
 });
-const summaryInput = edit.omit({ instruction: true }).extend({ filters: z.array(blockSchema.shape.filter.unwrap()).max(8) });
+const summaryInput = edit.omit({ instruction: true }).extend({ english: z.boolean().optional(), filters: z.array(blockSchema.shape.filter.unwrap()).max(8) });
 
 export async function summarizeResult(catalog: Catalog, path: string, args: unknown) {
-  const { id, expectedRevision, viewId, componentId, filters } = summaryInput.parse(args);
+  const { id, expectedRevision, viewId, componentId, filters, english } = summaryInput.parse(args);
   const project = await catalog.getProject(path, id);
   if (project.revision !== expectedRevision) throw new AppError('REVISION_CONFLICT', '项目已更新，请重新选择。', 409);
   const view = project.views.find(view => view.id === viewId);
@@ -49,17 +49,26 @@ export async function summarizeResult(catalog: Catalog, path: string, args: unkn
     rows = rows.filter(row => row[index] != null && (day ? String(row[index]).slice(0, 10) === value : String(row[index]) === value));
   }
   const labels = new Map([['store_id', '门店'], ['success_day', '退款日期'], ['order_id', '订单号'], ['cutoff', '截止日'], ['channel', '渠道']]);
+  if (english) labels.clear();
   const scope = filters.map(item => `${labels.get(item.field) ?? item.field} ${item.value}`).join('、');
   const label = `${finding.title} · r${project.revision}${scope ? ` · ${scope}` : ''}`;
-  if (!rows.length) return `${label} 没有匹配的记录。`;
-  const count = analysis.kind === 'details' ? `${rows.length} 笔退款` : `${rows.length} 行`;
-  const facts = [`${count}${hasMore ? '（仅已载入的部分）' : ''}`];
+  if (!rows.length) return label + (english ? ' · No matching rows.' : ' 没有匹配的记录。');
+  const details = analysis.kind === 'details';
+  const unit = english ? (details ? 'refunds' : 'rows') : (details ? '笔退款' : '行');
+  const partial = english ? ' (loaded rows only)' : '（仅已载入的部分）';
+  const facts = [`${rows.length} ${unit}${hasMore ? partial : ''}`];
   const orders = names.indexOf('order_id');
-  if (orders >= 0) facts.push(`${new Set(rows.map(row => row[orders]).filter(value => value != null)).size} 张订单`);
-  const fields = analysis.kind === 'details' ? ['amount'] : analysis.kind === 'stores' ? ['refunds', 'net'] : [];
+  if (orders >= 0) {
+    const count = new Set(rows.map(row => row[orders]).filter(value => value != null)).size;
+    facts.push(count + (english ? ' orders' : ' 张订单'));
+  }
+  const fields = details ? ['amount'] : analysis.kind === 'stores' ? ['refunds', 'net'] : [];
   for (const field of fields) {
     const cents = rows.reduce((sum, row) => sum + Number(row[names.indexOf(field)]), 0);
-    if (Number.isSafeInteger(cents)) facts.push(`${field === 'net' ? '净额' : '退款'} ${(cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })} 元`);
+    if (!Number.isSafeInteger(cents)) continue;
+    const amount = (cents / 100).toLocaleString(english ? 'en' : 'zh-CN', { minimumFractionDigits: 2 });
+    const net = field === 'net';
+    facts.push(english ? (net ? 'Net ¥' : 'Refunds ¥') + amount : (net ? '净额 ' : '退款 ') + amount + ' 元');
   }
   if (analysis.kind === 'reconciliation' || analysis.kind === 'comparison') return `${label}\n\n${finding.summary}`;
   if (!fields.length && rows.length === 1) {
@@ -72,7 +81,7 @@ export async function summarizeResult(catalog: Catalog, path: string, args: unkn
       return `${name} ${String(value).slice(0, 120)}`;
     }));
   }
-  return `${label}\n\n${facts.join('，')}。`;
+  return `${label}\n\n${english ? facts.join(', ') + '.' : facts.join('，') + '。'}`;
 }
 
 function forbidden(): never {
@@ -88,7 +97,7 @@ export async function editProject(catalog: Catalog, path: string, request: z.inf
   if (!view || (request.componentId && !block)) throw new AppError('NOT_FOUND', '请重新选择组件。', 404);
   if (block?.locked) throw new AppError('COMPONENT_LOCKED', '该组件已锁定。', 409);
   const { instruction } = request;
-  if (/按门店|门店分组/.test(instruction)) {
+  if (/按门店|门店分组|group by store/i.test(instruction)) {
     const parent = current.analyses.find(item => item.findings.some(finding => finding.id === block?.findingId));
     const analysis = await investigate(catalog, current, {
       workspacePath: path, id: current.id, expectedRevision: request.expectedRevision,
@@ -113,7 +122,7 @@ export async function editProject(catalog: Catalog, path: string, request: z.inf
     block.type = Object.entries(choices).find(([label]) => instruction.includes(label))?.[1] ?? 'table';
     block.dimension ??= finding.result.columns[0]?.name;
     block.field ??= finding.result.columns.find(column => /INT|DOUBLE|FLOAT|DECIMAL/.test(column.type))?.name;
-  } else if (block && /全宽|放大|缩小/.test(instruction)) {
+  } else if (block && /全宽|放大|缩小|full width/i.test(instruction)) {
     block.width = instruction.includes('缩小') ? 1 : 3;
   } else {
     const title = instruction.match(/(?:改名为|标题改为|重命名为)\s*[“「"]?([^”」"\n]{1,180})/u)?.[1];

@@ -1,6 +1,7 @@
 {
   "name": "data-governor",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.22.0",
@@ -13,8 +14,8 @@
     "verify:governance": "node examples/nyc-taxi/verify-governance.ts",
     "studio": "pnpm --filter @data-governor/studio build && node packages/cli/src/cli.ts studio open",
     "desktop": "pnpm desktop:package && pnpm --filter @data-governor/desktop start",
-    "desktop:package": "pnpm --filter @data-governor/studio build && pnpm --filter @data-governor/desktop package:win",
-    "desktop:smoke": "pnpm --filter @data-governor/desktop smoke:win",
+    "desktop:package": "pnpm --filter @data-governor/studio build && pnpm --filter @data-governor/desktop package",
+    "desktop:smoke": "pnpm --filter @data-governor/desktop smoke",
     "build": "pnpm typecheck && pnpm --filter @data-governor/studio build",
     "docs:dev": "pnpm --filter @data-governor/docs dev",
     "docs:build": "pnpm --filter @data-governor/docs build",

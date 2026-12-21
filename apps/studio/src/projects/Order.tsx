@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { createChange, createReorder, definePrimitive, type ReorderDraft } from '@ui-sdk/core';
 import { createParts } from '@ui-sdk/react/primitive';
 import type { ViewBlock } from '@data-governor/protocol/project';
@@ -40,12 +41,12 @@ const { Root, Item } = createParts(order, { root: 'div', item: 'button' });
 
 export function Order({ blocks, change }: { blocks: ViewBlock[]; change(blocks: ViewBlock[]): void }) {
   const items = new Map(blocks.map(block => [block.id, block]));
-  return <details><summary>调整组件顺序</summary>
+  return <details><summary>{t('调整组件顺序')}</summary>
     <Root className="project-order" value={blocks.map(block => block.id)} onValueChange={ids => change(ids.map(id => items.get(id)!))}>
       {state => state.order.map(id => {
         const block = items.get(id)!;
-        return <Item key={id} value={id} disabled={block.locked} aria-label={`移动${block.title}`} title="空格选取，上下键移动，再按空格放下">
-          {block.title}{block.locked && ' · 已锁定'}
+        return <Item key={id} value={id} disabled={block.locked} aria-label={t('移动{0}', block.title)} title={t('空格选取，上下键移动，再按空格放下')}>
+          {block.title}{block.locked && ` ${t('· 已锁定')}`}
         </Item>;
       })}
     </Root>

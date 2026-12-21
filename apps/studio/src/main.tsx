@@ -1,7 +1,9 @@
 import { createRoot } from 'react-dom/client';
+import { locale } from '@data-governor/ui/locale';
 import './styles.css';
 
 async function start() {
+  document.documentElement.lang = locale;
   const root = createRoot(document.getElementById('root')!);
   const fragment = window.location.hash.slice(1);
   if (fragment) window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);

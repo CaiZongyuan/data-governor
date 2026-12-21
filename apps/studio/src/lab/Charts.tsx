@@ -1,3 +1,4 @@
+import { locale, t } from '@data-governor/ui/locale';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { observableDemand, type DemandDay, type DemandModel, type planRestock } from '@data-governor/protocol/replenishment';
 import './charts.css';
@@ -8,15 +9,15 @@ type Tick = { index: number; label: string };
 const blue = '#2563eb';
 const teal = '#008774';
 const amber = '#d97706';
-const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
-const currency = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
+const decimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+const currency = new Intl.NumberFormat(locale, { style: 'currency', currency: 'CNY' });
 const dayLabel = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
-const units = (value: number) => `${decimal.format(value)} 件`;
+const units = (value: number) => t('{0} 件', decimal.format(value));
 
 function compact(value: number) {
-  if (value >= 1e8) return `${decimal.format(value / 1e8)}亿`;
-  if (value >= 1e4) return `${decimal.format(value / 1e4)}万`;
-  return value.toLocaleString('zh-CN', { maximumSignificantDigits: 4 });
+  if (value >= 1e8) return t('{0}亿', decimal.format(value / 1e8));
+  if (value >= 1e4) return t('{0}万', decimal.format(value / 1e4));
+  return value.toLocaleString(locale, { maximumSignificantDigits: 4 });
 }
 
 function ticks(peak: number, divisions: number) {
@@ -167,20 +168,20 @@ export function DemandChart({ days, model, plan }: { days: DemandDay[]; model: D
     const day = actual[index];
     if (!day) {
       const result = future[index - actual.length];
-      return [dayLabel(result.day), `预测 ${units(result.units)}`, `场景 ${decimal.format(result.low)} – ${units(result.high)}`];
+      return [dayLabel(result.day), t('预测 {0}', units(result.units)), t('场景 {0} – {1}', decimal.format(result.low), units(result.high))];
     }
-    const status = day.open === false ? '无营业记录' : day.stock == null ? '盘点缺失' : '日末缺货';
-    const lines = [dayLabel(day.day), `实际 ${units(day.sold)}`];
-    if (index >= split) lines.push(`回测 ${units(validation[index - split])}`);
-    if (!observableDemand(day)) lines.push(`${status}，未计入`);
+    const status = day.open === false ? t('无营业记录') : day.stock == null ? t('盘点缺失') : t('日末缺货');
+    const lines = [dayLabel(day.day), t('实际 {0}', units(day.sold))];
+    if (index >= split) lines.push(t('回测 {0}', units(validation[index - split])));
+    if (!observableDemand(day)) lines.push(t('{0}，未计入', status));
     return lines;
   }
   return <div className="lab-chart">
     <div className="lab-chart-key">
-      <Key color={blue}>实际销量</Key><Key color={amber} dashed>留出回测</Key><Key color={teal}>需求预测</Key><Key color={teal} band>场景范围</Key>
-      <button type="button" aria-pressed={zoom} onClick={() => setZoom(value => !value)}>{zoom ? '查看全周期' : '放大后 14 天'}</button>
+      <Key color={blue}>{t('实际销量')}</Key><Key color={amber} dashed>{t('留出回测')}</Key><Key color={teal}>{t('需求预测')}</Key><Key color={teal} band>{t('场景范围')}</Key>
+      <button type="button" aria-pressed={zoom} onClick={() => setZoom(value => !value)}>{zoom ? t('查看全周期') : t('放大后 14 天')}</button>
     </div>
-    <Plot key={String(zoom)} title="按日查看实际销量、回测和预测" tall max={dates.length - 1} labels={labels} peak={peak} unit="件" describe={describe}>
+    <Plot key={String(zoom)} title={t('按日查看实际销量、回测和预测')} tall max={dates.length - 1} labels={labels} peak={peak} unit={t('件')} describe={describe}>
       {axes => {
         const { x, y, top, bottom, right, width } = axes;
         const boundary = x(actual.length - 0.5);
@@ -188,11 +189,11 @@ export function DemandChart({ days, model, plan }: { days: DemandDay[]; model: D
         const band = future.map((day, i) => `${x(actual.length + i)},${y(day.high)}`)
           .concat(future.map((day, i) => `${x(actual.length + i)},${y(day.low)}`).reverse());
         return <>
-          {split > 0 && <text x={(start + x(0)) / 2} y={16} textAnchor="middle">训练期</text>}
+          {split > 0 && <text x={(start + x(0)) / 2} y={16} textAnchor="middle">{t('训练期')}</text>}
           <rect x={start} y={top} width={boundary - start} height={bottom - top} fill={amber} opacity=".045" />
           <rect x={boundary} y={top} width={right - boundary} height={bottom - top} fill={teal} opacity=".045" />
-          <text x={(start + boundary) / 2} y={16} textAnchor="middle" style={{ fill: '#985400' }}>{width < 360 ? '回测' : '回测期'}</text>
-          <text x={(boundary + right) / 2} y={16} textAnchor="middle" style={{ fill: '#00715f' }}>{width < 360 ? '预测' : '预测期'}</text>
+          <text x={(start + boundary) / 2} y={16} textAnchor="middle" style={{ fill: '#985400' }}>{width < 360 ? t('回测') : t('回测期')}</text>
+          <text x={(boundary + right) / 2} y={16} textAnchor="middle" style={{ fill: '#00715f' }}>{width < 360 ? t('预测') : t('预测期')}</text>
           {[start, boundary].map(pos => <line key={pos} x1={pos} x2={pos} y1={22} y2={bottom} stroke="#a4b2c7" strokeDasharray="3 4" />)}
           {history.map(segment => <Series key={segment[0]?.index} points={segment} axes={axes} color={blue} fill />)}
           <polygon fill={teal} opacity=".18" points={band.join(' ')} />
@@ -219,11 +220,11 @@ export function LossChart({ plan, onQuantity }: { plan: Simulation; onQuantity(v
   }
   return <div className="lab-chart">
     <div className="lab-chart-key">
-      <Key color={blue}>当前 {units(manual.quantity)}</Key><Key color={teal}>推荐 {units(recommended.quantity)}</Key>
+      <Key color={blue}>{t('当前')} {units(manual.quantity)}</Key><Key color={teal}>{t('推荐')} {units(recommended.quantity)}</Key>
     </div>
-    <Plot title="补货量与预期损失，按左右键调整数量" max={maxQuantity} selection={manual.quantity} unit="元"
+    <Plot title={t('补货量与预期损失，按左右键调整数量')} max={maxQuantity} selection={manual.quantity} unit={t('元')}
       peak={Math.max(...points.map(point => point.value))} labels={labels.map(index => ({ index, label: compact(index) }))}
-      describe={quantity => [`补货 ${units(quantity)}`, `损失 ${currency.format(lossAt(quantity))}`]} onPick={onQuantity}>
+      describe={quantity => [t('补货 {0}', units(quantity)), t('损失 {0}', currency.format(lossAt(quantity)))]} onPick={onQuantity}>
       {axes => <>
         <Series points={points} axes={axes} color="#596c89" dots={false} fill />
         {[manual, recommended].map((point, index) => {
@@ -245,10 +246,10 @@ export function StockChart({ plan }: { plan: Simulation }) {
   const labels = forecast.map(({ day }, index) => ({ index, label: dayLabel(day) }));
   const points = (inventory: number[]) => inventory.map((value, index) => ({ index, value }));
   return <div className="lab-chart">
-    <div className="lab-chart-key"><Key color={blue} dashed>当前方案</Key><Key color={teal}>推荐方案</Key></div>
-    <Plot title="按日对比预计日末库存" unit="件" labels={labels} max={labels.length - 1}
+    <div className="lab-chart-key"><Key color={blue} dashed>{t('当前方案')}</Key><Key color={teal}>{t('推荐方案')}</Key></div>
+    <Plot title={t('按日对比预计日末库存')} unit={t('件')} labels={labels} max={labels.length - 1}
       peak={Math.max(...manual.inventory, ...recommended.inventory)}
-      describe={index => [labels[index].label, `当前 ${units(manual.inventory[index])}`, `推荐 ${units(recommended.inventory[index])}`]}>
+      describe={index => [labels[index].label, t('当前 {0}', units(manual.inventory[index])), t('推荐 {0}', units(recommended.inventory[index]))]}>
       {axes => <>
         <Series points={points(recommended.inventory)} axes={axes} color={teal} fill />
         <Series points={points(manual.inventory)} axes={axes} color={blue} dashed />

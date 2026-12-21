@@ -1,3 +1,4 @@
+import { locale, t } from '@data-governor/ui/locale';
 import { useMemo } from 'react';
 import { planRestock, type DemandModel, type RestockSettings } from '../../../../packages/protocol/src/replenishment.ts';
 import './risk-grid.css';
@@ -19,13 +20,13 @@ export function RiskGrid({ model, settings, change }: {
     return { budgets, values };
   }, [model, unitCost, shortageCost, surplusCost]);
   return <div className="risk-grid">
-    <div className="risk-grid-head"><span>需求变化 ↓　采购预算（元）→</span><span>缺货情景少 <i /> 多</span></div>
+    <div className="risk-grid-head"><span>{t('需求变化 ↓　采购预算（元）→')}</span><span>{t('缺货情景少')} <i /> {t('多')}</span></div>
     <div className="risk-grid-scroll">
-      <table><thead><tr><th aria-label="需求变化" />{matrix.budgets.map(amount => <th key={amount} scope="col">{amount.toLocaleString('zh-CN')}</th>)}</tr></thead>
+      <table><thead><tr><th aria-label={t('需求变化')} />{matrix.budgets.map(amount => <th key={amount} scope="col">{amount.toLocaleString(locale)}</th>)}</tr></thead>
         <tbody>{matrix.values.map(({ uplift, cells }) => <tr key={uplift}>
           <th scope="row">{uplift > 0 && '+'}{uplift}%</th>
           {cells.map(({ budget, risk, quantity }) => {
-            const label = `预算 ${budget} 元，需求变化 ${uplift}%，补货 ${quantity} 件，${Math.round(risk * model.scenarios.length)} 个情景缺货`;
+            const label = t('预算 {0} 元，需求变化 {1}%，补货 {2} 件，{3} 个情景缺货', budget, uplift, quantity, Math.round(risk * model.scenarios.length));
             return <td key={budget}><button type="button" title={label} aria-label={label}
               aria-pressed={settings.budget === budget && settings.uplift === uplift} data-level={Math.round(risk * 4)}
               onClick={() => change({ budget, uplift })}>{Math.round(risk * 100)}%</button></td>;

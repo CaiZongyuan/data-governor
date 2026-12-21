@@ -1,26 +1,27 @@
+import { t } from '@data-governor/ui/locale';
 import { createContext, useContext } from 'react';
 import type { AnchorHTMLAttributes } from 'react';
 import type { WorkbenchView } from '@/api';
 
 export const pages = {
-  overview: ['首页', 'layout-grid'],
-  projects: ['项目', 'folder-open'],
-  lab: ['决策实验室', 'chart-bar'],
-  automation: ['自动化', 'workflow'],
-  pending: ['待处理事项', 'check'],
-  delivery: ['成果与交付', 'package'],
-  metrics: ['指标与质量', 'chart-bar'],
-  embed: ['项目视图', 'layout-grid'],
-  learn: ['模板与学习', 'play'],
-  sources: ['数据源', 'folder'],
-  datasets: ['数据目录', 'database'],
-  queries: ['SQL 编辑器', 'code'],
-  pipelines: ['治理流程', 'workflow'],
-  runs: ['运行记录', 'history'],
-  assets: ['资产', 'package'],
-  dashboard: ['数据看板', 'chart-bar'],
-  integrations: ['接入', 'terminal'],
-  settings: ['工作区设置', 'folder'],
+  overview: [t('首页'), 'layout-grid'],
+  projects: [t('项目'), 'folder-open'],
+  lab: [t('决策实验室'), 'chart-bar'],
+  automation: [t('自动化'), 'workflow'],
+  pending: [t('待处理事项'), 'check'],
+  delivery: [t('成果与交付'), 'package'],
+  metrics: [t('指标与质量'), 'chart-bar'],
+  embed: [t('项目视图'), 'layout-grid'],
+  learn: [t('模板与学习'), 'play'],
+  sources: [t('数据源'), 'folder'],
+  datasets: [t('数据目录'), 'database'],
+  queries: [t('SQL 编辑器'), 'code'],
+  pipelines: [t('治理流程'), 'workflow'],
+  runs: [t('运行记录'), 'history'],
+  assets: [t('资产'), 'package'],
+  dashboard: [t('数据看板'), 'chart-bar'],
+  integrations: [t('接入'), 'terminal'],
+  settings: [t('工作区设置'), 'folder'],
 } as const;
 
 export type View = keyof typeof pages;

@@ -1,3 +1,4 @@
+import { locale, t } from '@data-governor/ui/locale';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import type { ViewBlock } from '@data-governor/protocol/project';
@@ -41,9 +42,9 @@ function tick(value: number, unit?: ViewBlock['unit']) {
   const number = unit === 'cents' ? value / 100 : unit === 'percent' ? value * 100 : value;
   const magnitude = Math.abs(number);
   if (unit === 'percent') return `${Number(number.toPrecision(5))}%`;
-  if (magnitude >= 100000000) return `${Number((number / 100000000).toPrecision(5))}亿`;
-  if (magnitude >= 10000) return `${Number((number / 10000).toPrecision(5))}万`;
-  return Number(number.toPrecision(5)).toLocaleString('zh-CN', { maximumFractionDigits: 6 });
+  if (magnitude >= 100000000) return t('{0}亿', Number((number / 100000000).toPrecision(5)));
+  if (magnitude >= 10000) return t('{0}万', Number((number / 10000).toPrecision(5)));
+  return Number(number.toPrecision(5)).toLocaleString(locale, { maximumFractionDigits: 6 });
 }
 
 export function Cartesian({ data, type, field, dimension, unit, color, average, selected, pick }: CartesianProps) {
@@ -84,8 +85,8 @@ export function Cartesian({ data, type, field, dimension, unit, color, average, 
   const focus = hovered === undefined ? undefined : points[hovered];
   return <div className="dg-chart" ref={chart}>
     <div className="dg-key">
-      <span><span className="dg-swatch" style={{ background: color }} />{field}{unit === 'cents' && '（元）'}</span>
-      {average && <span><span className="dg-mean" />均值 {formatValue(mean, unit)}</span>}
+      <span><span className="dg-swatch" style={{ background: color }} />{field}{unit === 'cents' && t('（元）')}</span>
+      {average && <span><span className="dg-mean" />{t('均值')} {formatValue(mean, unit)}</span>}
       <span>{dimension}</span>
     </div>
     <div className="dg-plot" style={{ height }}>
@@ -124,7 +125,7 @@ export function Cartesian({ data, type, field, dimension, unit, color, average, 
         {average && <line x1={left} x2={right} y1={ordinate(mean)} y2={ordinate(mean)} stroke="#596173" strokeWidth="1.5" strokeDasharray="6 5" />}
       </svg>
       {points.map((point, index) => {
-        const name = `${point.label} · ${formatValue(point.amount, unit)}${point.count ? ` · ${point.count} 笔` : ''}`;
+        const name = `${point.label} · ${formatValue(point.amount, unit)}${point.count ? t(' · {0} 笔', point.count) : ''}`;
         return <Button key={`${point.key}:${index}`} className="dg-plot-point" aria-label={name} aria-pressed={point.key === selected}
           style={{ left: point.horizontal, top: scattered ? point.vertical : (top + bottom) / 2,
             width: scattered ? 18 : interval, height: scattered ? 18 : bottom - top }}
@@ -135,7 +136,7 @@ export function Cartesian({ data, type, field, dimension, unit, color, average, 
         left: Math.max(Math.min(width / 2, 90), Math.min(focus.horizontal, width - 90)),
         top: focus.vertical < 82 ? focus.vertical + 14 : focus.vertical - 70,
       }}>
-        <span>{focus.label}{focus.count && ` · ${focus.count} 笔`}</span><strong>{formatValue(focus.amount, unit)}</strong>
+        <span>{focus.label}{focus.count && t(' · {0} 笔', focus.count)}</span><strong>{formatValue(focus.amount, unit)}</strong>
       </div>}
     </div>
   </div>;

@@ -6,6 +6,7 @@
   "exports": {
     "./theme.css": "./src/theme.css",
     "./utils": "./src/utils.ts",
+    "./locale": "./src/locale.ts",
     "./*": "./src/*.tsx"
   },
   "dependencies": {

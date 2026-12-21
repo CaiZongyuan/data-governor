@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { useId } from 'react';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectItemIndicator, SelectItemText, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
 import { Icon } from '@/components/icons';
@@ -11,7 +12,7 @@ export function Choice({ label, value, items, onChange, disabled }: {
   const id = useId();
   return <Field>
     <FieldLabel id={`${id}-label`} htmlFor={id}>{label}</FieldLabel>
-    <Select value={value} items={items} placeholder="请选择" disabled={disabled || !items.length}
+    <Select value={value} items={items} placeholder={t('请选择')} disabled={disabled || !items.length}
       onValueChange={next => { if (next !== null) onChange(next); }}>
       <SelectTrigger id={id} aria-labelledby={`${id}-label`} className="dash-select">
         <SelectValue className="truncate" /><Icon name="chevron-down" />

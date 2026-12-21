@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { barY, dot, height, line, marginBottom, marginLeft, width, xDomain, xLabel, xScale, xTickFormat, yGrid, yLabel } from '@uwdata/vgplot';
 import { dashboardLimits } from '@data-governor/protocol/dashboard';
@@ -107,18 +108,18 @@ function ChartResult({ session, view, rows, selection, select, disabled }: {
   }, [rows]);
   const { points, error } = result;
   if (!points) return <ErrorNotice error={error} />;
-  if (!points.length) return <EmptyState title="当前筛选没有数据" />;
+  if (!points.length) return <EmptyState title={t('当前筛选没有数据')} />;
   const selected = points.find(point => point.value !== undefined && point.value === selection?.value);
   const choices = points.filter(point => point.value !== undefined);
   const selectPoint = (point: Point) => { if (!disabled) select(point.key === selected?.key ? undefined : point.value); };
   return <>
     {points.some(point => point.numeric !== null) ? <MosaicPlot session={session} points={points} view={view} selected={selection?.value} select={selectPoint} />
-      : <EmptyState title="当前分组没有数值" />}
-    {!!choices.length && <Choice label={`${viewTitle(view)}联动筛选`} disabled={disabled} value={selected?.key ?? 'all'}
-      items={[{ value: 'all', label: '全部' }, ...choices.map(point => ({ value: point.key, label: `${point.label} · ${point.exact}` }))]}
+      : <EmptyState title={t('当前分组没有数值')} />}
+    {!!choices.length && <Choice label={t('{0}联动筛选', viewTitle(view))} disabled={disabled} value={selected?.key ?? 'all'}
+      items={[{ value: 'all', label: t('全部') }, ...choices.map(point => ({ value: point.key, label: `${point.label} · ${point.exact}` }))]}
       onChange={key => select(choices.find(point => point.key === key)?.value)} />}
-    {rows.length > GROUPS && <p className="muted">显示前 {GROUPS} 个分组。</p>}
-    {choices.length !== points.length && <details className="dash-chart-values"><summary>分组值</summary>
+    {rows.length > GROUPS && <p className="muted">{t('显示前')} {GROUPS} {t('个分组。')}</p>}
+    {choices.length !== points.length && <details className="dash-chart-values"><summary>{t('分组值')}</summary>
       <DataTable columns={[view.dimension, aggregateNames[view.aggregate]]} rows={points.map(point => [point.label, point.exact])} />
     </details>}
   </>;
@@ -137,19 +138,19 @@ function ViewResult({ session, view, filters, generation, selection, select, sel
     view.kind === 'table' ? view.columns : ['dimension', 'value'], limit);
   const expired = response?.error instanceof StudioError && response.error.code === 'DASHBOARD_SESSION_NOT_FOUND';
   const fallback = response ? <ErrorNotice error={response.error} action={<Button size="sm" variant="outline"
-    onClick={expired ? renewSession : retry}>{expired ? '重新连接' : '重试数据'}</Button>} /> : <Busy>正在读取固定版本…</Busy>;
+    onClick={expired ? renewSession : retry}>{expired ? t('重新连接') : t('重试数据')}</Button>} /> : <Busy>{t('正在读取固定版本…')}</Busy>;
   if (view.kind !== 'table') return response?.rows ? <ChartResult session={session} view={view} rows={response.rows}
     selection={selection} select={select} disabled={selectionDisabled} /> : fallback;
   const rows = response?.rows?.slice(0, PAGE_SIZE).map(row => row.map(formatCell));
   const hasMore = (response?.rows?.length ?? 0) > PAGE_SIZE;
   return <>
-    {rows ? rows.length ? <DataTable columns={view.columns} rows={rows} /> : <EmptyState title="当前筛选没有数据" /> : fallback}
-    <div className="dash-pagination" aria-label={`${viewTitle(view)}分页`}>
+    {rows ? rows.length ? <DataTable columns={view.columns} rows={rows} /> : <EmptyState title={t('当前筛选没有数据')} /> : fallback}
+    <div className="dash-pagination" aria-label={t('{0}分页', viewTitle(view))}>
       <Button size="sm" variant="outline" aria-disabled={!offset || pending}
-        onClick={() => { if (offset && !pending) setPage({ offset: offset - PAGE_SIZE, generation }); }}>上一页</Button>
-      <span role="status">{rows && (rows.length ? `${offset + 1}–${offset + rows.length} 行` : '0 行')}</span>
+        onClick={() => { if (offset && !pending) setPage({ offset: offset - PAGE_SIZE, generation }); }}>{t('上一页')}</Button>
+      <span role="status">{rows && (rows.length ? t('{0}–{1} 行', offset + 1, offset + rows.length) : t('0 行'))}</span>
       <Button size="sm" variant="outline" aria-disabled={!hasMore || pending}
-        onClick={() => { if (hasMore && !pending) setPage({ offset: offset + PAGE_SIZE, generation }); }}>下一页</Button>
+        onClick={() => { if (hasMore && !pending) setPage({ offset: offset + PAGE_SIZE, generation }); }}>{t('下一页')}</Button>
     </div>
   </>;
 }
@@ -168,7 +169,7 @@ function LinkedCanvas({ session, layout, arrangement, columns, active, filters, 
   const generation = changed ? generationState.generation + 1 : generationState.generation;
   if (changed) setGeneration({ filters, clauses, generation });
   const linked = Array.from(selections.values());
-  return <section className="dash-canvas" aria-label="Dashboard 画布">
+  return <section className="dash-canvas" aria-label={t('Dashboard 画布')}>
     <Filters columns={columns} filters={filters} linked={linked} update={next => {
       if (next.length + linked.length > 32) session.clearSelection();
       setFilters(next);
@@ -179,9 +180,9 @@ function LinkedCanvas({ session, layout, arrangement, columns, active, filters, 
       const others = Array.from(selections.entries()).filter(([key]) => key !== source).map(([, filter]) => filter);
       return <Card size="sm" className="dash-view" data-active={view.id === active} key={view.id}>
         <CardHeader><CardTitle><h2>{viewTitle(view)}</h2></CardTitle>
-          <CardDescription>{view.kind === 'table' ? `${view.columns.length} 个字段` : `${kindNames[view.kind]} · ${aggregateNames[view.aggregate]}`}</CardDescription>
+          <CardDescription>{view.kind === 'table' ? t('{0} 个字段', view.columns.length) : `${kindNames[view.kind]} · ${aggregateNames[view.aggregate]}`}</CardDescription>
           <CardAction><Button size="icon-sm" variant={view.id === active ? 'secondary' : 'ghost'}
-            aria-label={`配置 ${viewTitle(view)}`} aria-pressed={view.id === active} onClick={() => setActive(view.id)}>
+            aria-label={t('配置 {0}', viewTitle(view))} aria-pressed={view.id === active} onClick={() => setActive(view.id)}>
             <Icon name={view.kind === 'table' ? 'table' : 'chart-bar'} />
           </Button></CardAction>
         </CardHeader>
@@ -190,7 +191,7 @@ function LinkedCanvas({ session, layout, arrangement, columns, active, filters, 
           select={value => { if (view.kind !== 'table') session.select(source, value === undefined ? null : { op: 'eq', column: view.dimension, value }); }} />
         </CardContent>
       </Card>;
-    })}</div> : <EmptyState title="画布为空" description="在配置检查器中添加图表或明细表。" />}
+    })}</div> : <EmptyState title={t('画布为空')} description={t('在配置检查器中添加图表或明细表。')} />}
   </section>;
 }
 

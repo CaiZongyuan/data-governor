@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { lazy, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Workspace } from '@data-governor/protocol';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
@@ -29,7 +30,7 @@ const DecisionLab = lazy(() => import('@/lab/DecisionLab'));
 const DashboardPage = lazy(async () => ({ default: (await import('@/dashboard/DashboardPage')).DashboardPage }));
 
 export function App({ session }: { session: Promise<{ error?: unknown }> }) {
-  return <Suspense fallback={<main className="welcome-content"><Busy>正在连接 Studio…</Busy></main>}>
+  return <Suspense fallback={<main className="welcome-content"><Busy>{t('正在连接 Studio…')}</Busy></main>}>
     <Studio session={session} />
   </Suspense>;
 }
@@ -71,7 +72,7 @@ function Studio({ session }: { session: Promise<{ error?: unknown }> }) {
   }, []);
 
   if (error) return <main className="welcome-content">
-    <PageHeading title="无法打开 Studio" description="从本机 CLI 重新打开 Studio，获取新的启动链接。" />
+    <PageHeading title={t('无法打开 Studio')} description={t('从本机 CLI 重新打开 Studio，获取新的启动链接。')} />
     <ErrorNotice error={error} />
   </main>;
 
@@ -172,17 +173,17 @@ function WorkspaceStudio({ location, workspacePath, initialData, go, switchWorks
   }
   const onImport = () => setDialog('import');
   const showSearch = useCallback(() => setDialog(current => current ?? 'search'), []);
-  const retry = <Button size="sm" variant="outline" onClick={() => void refresh().catch(() => {})}>重试</Button>;
+  const retry = <Button size="sm" variant="outline" onClick={() => void refresh().catch(() => {})}>{t('重试')}</Button>;
 
   if (!data) return <main className="welcome-content">
     <PageHeading title={workspaceName(workspacePath)} description={workspacePath} />
     {error ? <>
       <ErrorNotice error={error} action={retry} />
-      {error instanceof StudioError && error.status === 401 && <p className="muted">从本机 CLI 重新打开 Studio，恢复会话。</p>}
+      {error instanceof StudioError && error.status === 401 && <p className="muted">{t('从本机 CLI 重新打开 Studio，恢复会话。')}</p>}
       <div className="actions workspace-recovery">
-        <Button variant="outline" onClick={switchWorkspace}>工作区入口</Button><Button onClick={chooseWorkspace}>打开其他工作区</Button>
+        <Button variant="outline" onClick={switchWorkspace}>{t('工作区入口')}</Button><Button onClick={chooseWorkspace}>{t('打开其他工作区')}</Button>
       </div>
-    </> : <Busy>正在读取工作区…</Busy>}
+    </> : <Busy>{t('正在读取工作区…')}</Busy>}
   </main>;
 
   const name = workspaceName(canonicalPath);
@@ -199,7 +200,7 @@ function WorkspaceStudio({ location, workspacePath, initialData, go, switchWorks
         navigate={(view, resourceId, versionId, revision) => navigate({ view, resourceId, versionId, revision })} refresh={refresh} />
     </Suspense>;
     switch (view) {
-      case 'lab': return <Suspense fallback={<Busy>正在打开决策实验室…</Busy>}>
+      case 'lab': return <Suspense fallback={<Busy>{t('正在打开决策实验室…')}</Busy>}>
         {loadError ? <ErrorNotice error={loadError} /> : !projects ? <Busy /> : <DecisionLab
           key={currentProject?.id} project={currentProject} projects={projects} workspacePath={canonicalPath} controller={pageController}
           remember={remember} navigate={navigate} savedId={versionId} />}
@@ -209,9 +210,9 @@ function WorkspaceStudio({ location, workspacePath, initialData, go, switchWorks
           id={resourceId} revision={revision} page={versionId} head={currentProject} data={data} navigate={navigate}
           controller={pageController} onSelect={setSelection} selection={selected} ask={ask} open={openProject} remember={remember} />;
         return <>
-          <ErrorNotice error={loadError} action={<Button onClick={reload}>重试</Button>} />
+          <ErrorNotice error={loadError} action={<Button onClick={reload}>{t('重试')}</Button>} />
           <ProjectDirectory {...{ projects, data, latest, onImport, ask }} home={view === 'overview'} open={openProject} />
-          {view === 'overview' && <details className="workspace-resources"><summary>工作区资源</summary>
+          {view === 'overview' && <details className="workspace-resources"><summary>{t('工作区资源')}</summary>
             <Overview name={name} latest={latest} data={data} onImport={onImport} />
           </details>}
         </>;
@@ -219,7 +220,7 @@ function WorkspaceStudio({ location, workspacePath, initialData, go, switchWorks
       case 'learn': return <LearningWorkspace data={data} refresh={refresh} update={lessonUpdate} ask={ask}
         enter={path => go({ view: 'learn', workspacePath: path })} projects={projects ?? []} openProject={openProject} />;
       case 'automation': case 'delivery': case 'metrics': case 'pending': return <>
-        <ErrorNotice error={loadError} action={<Button onClick={reload}>重试</Button>} />
+        <ErrorNotice error={loadError} action={<Button onClick={reload}>{t('重试')}</Button>} />
         <ProjectOperations {...{ data, projects, view, navigate, remember, resourceId, latest }} open={openProject} />
       </>;
       case 'sources': return <Sources workspacePath={canonicalPath} versions={data.datasets} imports={new Set(data.imports.map(item => item.version.id))}
@@ -229,15 +230,15 @@ function WorkspaceStudio({ location, workspacePath, initialData, go, switchWorks
         <DashboardPage workspacePath={canonicalPath} data={data} resourceId={resourceId} revision={revision} navigate={navigate} />
       </Suspense>;
       case 'integrations': return <>
-        <PageHeading title="接入" description="使用 CLI 与 Skill 访问 Studio 中的同一份工作区数据。" />
-        <Panel title="CLI 与 Skill"><div className="home-next">在终端中运行 <code>pnpm dev --help</code> 查看本地命令。</div></Panel>
+        <PageHeading title={t('接入')} description={t('使用 CLI 与 Skill 访问 Studio 中的同一份工作区数据。')} />
+        <Panel title={t('CLI 与 Skill')}><div className="home-next">{t('在终端中运行')} <code>pnpm dev --help</code> {t('查看本地命令。')}</div></Panel>
       </>;
       case 'settings': return <>
-        <PageHeading title="工作区设置" actions={<Button variant="outline" onClick={switchWorkspace}>管理工作区</Button>} />
-        <Panel title="当前工作区"><div className="table-detail panel-details"><dl>
-          <dt>名称</dt><dd>{name}</dd><dt>路径</dt><dd>{canonicalPath}</dd>
-          <dt>工作区 ID</dt><dd><code>{data.workspace.id}</code></dd>
-          <dt>服务状态</dt><dd>{connection === 'live' ? '已连接' : connection === 'reconnecting' ? '正在重连' : '正在连接'}</dd>
+        <PageHeading title={t('工作区设置')} actions={<Button variant="outline" onClick={switchWorkspace}>{t('管理工作区')}</Button>} />
+        <Panel title={t('当前工作区')}><div className="table-detail panel-details"><dl>
+          <dt>{t('名称')}</dt><dd>{name}</dd><dt>{t('路径')}</dt><dd>{canonicalPath}</dd>
+          <dt>{t('工作区 ID')}</dt><dd><code>{data.workspace.id}</code></dd>
+          <dt>{t('服务状态')}</dt><dd>{connection === 'live' ? t('已连接') : connection === 'reconnecting' ? t('正在重连') : t('正在连接')}</dd>
         </dl></div></Panel>
       </>;
     }
@@ -255,7 +256,7 @@ function WorkspaceStudio({ location, workspacePath, initialData, go, switchWorks
         navigate(view === 'queries' ? { view: 'queries', resourceId: version.datasetId, versionId: version.id } : datasetLink(version));
       }} />}>
       <ErrorNotice error={error} action={retry} />
-      <ErrorNotice error={resultError} action={<Button onClick={() => { setResultError(undefined); void reload(); }}>刷新项目</Button>} />
+      <ErrorNotice error={resultError} action={<Button onClick={() => { setResultError(undefined); void reload(); }}>{t('刷新项目')}</Button>} />
       {renderPage()}
     </StudioShell>
     {dialog === 'import' && <ImportDialog workspacePath={canonicalPath} close={() => setDialog(undefined)} imported={version => {

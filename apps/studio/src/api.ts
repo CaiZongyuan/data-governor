@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
 export { studioRoutes } from '@data-governor/protocol/studio';
 export { routes } from '@data-governor/protocol';
@@ -20,7 +21,7 @@ export async function request<T>(path: string, body?: unknown): Promise<T> {
   if (response.status === 204) return undefined as T;
   const value = await response.json();
   if (!response.ok) {
-    throw new StudioError(value.message ?? '请求失败', response.status, value.code ?? 'REQUEST_FAILED');
+    throw new StudioError(value.message ?? t('请求失败'), response.status, value.code ?? 'REQUEST_FAILED');
   }
   return value as T;
 }

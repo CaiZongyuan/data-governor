@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { Coordinator, Selection } from '@uwdata/mosaic-core';
 import type { ArrowQueryRequest, ConnectorQueryOptions, ExecQueryRequest } from '@uwdata/mosaic-core';
 import { createAPIContext, literal } from '@uwdata/vgplot';
@@ -19,7 +20,7 @@ export function createMosaicSession(workspacePath: string, sessionId: string) {
   function query(request: ExecQueryRequest, options?: ConnectorQueryOptions): Promise<void>;
   async function query({ type, sql }: ArrowQueryRequest | ExecQueryRequest, options?: ConnectorQueryOptions): Promise<Uint8Array | void> {
     const request = type === 'arrow' ? requests.get(sql) : undefined;
-    if (!request) throw new Error('Mosaic 请求未绑定 Dashboard 视图。');
+    if (!request) throw new Error(t('Mosaic 请求未绑定 Dashboard 视图。'));
     const signal = options?.signal ? AbortSignal.any([options.signal, request.signal]) : request.signal;
     signal.throwIfAborted();
     const cancel = () => void api.cancel(sessionId, request.input.requestId).catch(() => {});

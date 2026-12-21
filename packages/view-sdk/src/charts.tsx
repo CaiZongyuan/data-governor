@@ -1,3 +1,4 @@
+import { locale, t } from '@data-governor/ui/locale';
 import { useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import type { Analysis, ViewBlock } from '@data-governor/protocol/project';
@@ -12,7 +13,7 @@ const fieldColors: Record<string, string> = {
 
 function compact(value: number, unit: ViewBlock['unit']) {
   const yuan = unit === 'cents' ? value / 100 : value;
-  if (Math.abs(yuan) >= 10000 && unit !== 'percent') return `${Number((yuan / 10000).toFixed(2)).toLocaleString('zh-CN')} 万${unit === 'cents' ? '元' : ''}`;
+  if (Math.abs(yuan) >= 10000 && unit !== 'percent') return t('{0} 万{1}', Number((yuan / 10000).toFixed(2)).toLocaleString(locale), unit === 'cents' ? t('元') : '');
   return formatValue(value, unit);
 }
 
@@ -28,7 +29,7 @@ export function MetricValue({ block, finding, rows, select, field, index, kind }
     <Button className="dg-number" aria-label={`${block.title} ${value}`} onClick={() => select(field)}>{value}</Button>
     {showShare && <div className="dg-share">
       <span className="dg-scale"><span style={{ width: `${Math.max(0, Math.min(ratio, 1)) * 100}%`, background: fieldColors[field] }} /></span>
-      <span>{adjustment ? '占差额' : field === 'net' ? '净额留存率' : '销售基数'} {percentage.format(ratio)}</span>
+      <span>{adjustment ? t('占差额') : field === 'net' ? t('净额留存率') : t('销售基数')} {percentage.format(ratio)}</span>
     </div>}
   </>;
 }
@@ -45,7 +46,7 @@ function Ring({ sectors, title, unit }: { sectors: Sector[]; title: string; unit
   const [hover, setHover] = useState<number>();
   const total = sectors.reduce((sum, sector) => sum + sector.amount, 0);
   const current = hover == null ? sectors.find(item => item.active) : sectors[hover];
-  if (!Number.isFinite(total) || total <= 0 || sectors.some(item => item.amount < 0)) return <p>环形图需要非负数值，合计须大于零。</p>;
+  if (!Number.isFinite(total) || total <= 0 || sectors.some(item => item.amount < 0)) return <p>{t('环形图需要非负数值，合计须大于零。')}</p>;
   let offset = 0;
   return <div className="dg-ring-chart">
     <div className="dg-ring" aria-hidden="true">
@@ -82,7 +83,7 @@ export function Breakdown({ finding, rows, select }: BlockProps) {
   const sectors = adjustments.map(field => ({
     amount: numeric(rows[0][names.indexOf(field)]), label: fieldName(field), color: fieldColors[field], pick: () => select(field),
   }));
-  return <Ring title="差额合计" sectors={sectors} unit="cents" />;
+  return <Ring title={t('差额合计')} sectors={sectors} unit="cents" />;
 }
 
 function NetChange({ data, pick, selected }: { data: Datum[]; pick(point: Datum): void; selected?: string }) {
@@ -121,12 +122,12 @@ export function Chart({ block, finding, rows, activeFilter, select, kind }: Bloc
     const key = row[dimensionIndex];
     const amount = numeric(row[fieldIndex]);
     if (key == null || !Number.isFinite(amount) || (block.type === 'scatter' && !Number.isFinite(numeric(key)))) return [];
-    const label = dimension === 'store_id' ? `门店 ${key}` : String(key);
+    const label = dimension === 'store_id' ? t('门店 {0}', key) : String(key);
     return [{ key: String(key), label, amount }];
   });
   const selected = activeFilter?.field === dimension ? activeFilter.value : undefined;
   const pick = (point: Datum) => select(field, { field: dimension, value: point.key });
-  if (!data.length) return <p>没有可绘制的数值，请检查维度和数值列。</p>;
+  if (!data.length) return <p>{t('没有可绘制的数值，请检查维度和数值列。')}</p>;
   if (kind === 'comparison' && block.type === 'bar' && dimension === 'cutoff' && field === 'net' && data.length === 2) {
     return <NetChange data={data} pick={pick} selected={selected} />;
   }
@@ -134,10 +135,10 @@ export function Chart({ block, finding, rows, activeFilter, select, kind }: Bloc
     const grouped = new Map<string, number>();
     for (const point of data) grouped.set(point.key, (grouped.get(point.key) ?? 0) + point.amount);
     const sectors = Array.from(grouped, ([key, amount], index) => ({
-      label: dimension === 'store_id' ? `门店 ${key}` : key, amount, color: tones[index % tones.length],
+      label: dimension === 'store_id' ? t('门店 {0}', key) : key, amount, color: tones[index % tones.length],
       active: key === selected, pick: () => select(field, { field: dimension, value: key }),
     }));
-    return <Ring sectors={sectors} unit={unit} title={`${fieldName(field)}合计`} />;
+    return <Ring sectors={sectors} unit={unit} title={t('{0}合计', fieldName(field))} />;
   }
   return <Cartesian {...{ data, selected, pick, unit }} type={block.type} field={fieldName(field)} dimension={fieldName(dimension)}
     color={fieldColors[field] ?? tones[0]} average={kind === 'stores' && data.length > 1} />;
@@ -162,7 +163,7 @@ export function RefundTrend({ rows, unfiltered, finding, activeFilter, select }:
   return <div className="dg-refunds">
     <Cartesian data={data} selected={activeFilter?.field === 'success_day' ? activeFilter.value : undefined}
       pick={point => select('amount', { field: 'success_day', value: point.key })}
-      field="每日退款额" dimension="退款日期" type="area" unit="cents" color="#2862c8" />
-    <p role="status"><strong>{formatValue(sum, 'cents')}</strong> · {rows.length.toLocaleString('zh-CN')} 笔退款 · {orders.toLocaleString('zh-CN')} 张订单</p>
+      field={t('每日退款额')} dimension={t('退款日期')} type="area" unit="cents" color="#2862c8" />
+    <p role="status"><strong>{formatValue(sum, 'cents')}</strong> · {rows.length.toLocaleString(locale)} {t('笔退款 ·')} {orders.toLocaleString(locale)} {t('张订单')}</p>
   </div>;
 }

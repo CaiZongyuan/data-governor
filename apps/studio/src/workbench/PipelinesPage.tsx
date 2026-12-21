@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { Button } from '@ui-sdk/react/button';
 import { Input } from '@ui-sdk/react/input';
 import { useRef, useState } from 'react';
@@ -22,7 +23,7 @@ export function PipelinesPage(props: WorkbenchProps) {
   };
 
   return pipelineId && !pipeline.value ? <>
-    <Heading title="治理流程" actions={<Button className="wb-button" onClick={openDraft}>新建流程</Button>} />
+    <Heading title={t('治理流程')} actions={<Button className="wb-button" onClick={openDraft}>{t('新建流程')}</Button>} />
     <Loading error={pipeline.error} retry={pipeline.retry} />
   </> : <PipelineEditor key={draftKey} {...props} initial={pipeline.value} openDraft={openDraft} />;
 }
@@ -67,7 +68,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
     outputStorage === 'ducklake' ? { storage: outputStorage } : {};
   const output = kind === 'existing' ? { kind, datasetId: targetId, ...storage } : { kind, name: targetName.trim(), ...storage };
   const currentTarget = output.kind === 'existing' ? latestTargets.get(output.datasetId) : undefined;
-  const revisionLabel = registered ? `已登记 r${registered.revision}` : '流程草稿';
+  const revisionLabel = registered ? t('已登记 r{0}', registered.revision) : t('流程草稿');
   const catalogRevisions = data.pipelines.filter(item => item.id === registered?.id);
   const newerRevision = catalogRevisions.some(item => registered && item.revision > registered.revision);
 
@@ -90,18 +91,18 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
     void act(async () => {
       setStatus('');
       setContractEdited(true);
-      if (!input) throw new Error('请选择输入数据版本。');
+      if (!input) throw new Error(t('请选择输入数据版本。'));
       if (!parsedContract.rules) throw new Error(parsedContract.error);
       const validated = pipelineInputSchema.safeParse({
         id: registered?.id, expectedRevision: registered?.revision, name, input, output, contract: parsedContract.rules,
-        ...(python ? { python } : { sql, inputs: readInputs(inputs), parameters: parseJson(parameters, 'SQL 参数') }),
+        ...(python ? { python } : { sql, inputs: readInputs(inputs), parameters: parseJson(parameters, t('SQL 参数')) }),
       });
-      if (!validated.success) throw new Error(python ? '请检查流程名称、输出目标、Python 环境 ID、SHA-256 和运行设置。' :
-        '请填写流程名称、SQL 和输出目标，并检查 SQL 参数数组。');
+      if (!validated.success) throw new Error(python ? t('请检查流程名称、输出目标、Python 环境 ID、SHA-256 和运行设置。') :
+        t('请填写流程名称、SQL 和输出目标，并检查 SQL 参数数组。'));
       const saved = await request<PipelineRevision>(studioRoutes.registerPipeline, { workspacePath, ...validated.data });
       if (mounted.current) {
         setRegistered(saved);
-        setStatus(`已登记修订 r${saved.revision}。`);
+        setStatus(t('已登记修订 r{0}。', saved.revision));
       }
       await refresh();
     });
@@ -111,7 +112,7 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
     if (!registered) return;
     void act(async () => {
       const authorizedBy = author.trim();
-      if (!authorizedBy) throw new Error('请填写授权人。');
+      if (!authorizedBy) throw new Error(t('请填写授权人。'));
       if (startKey.current?.author !== authorizedBy) startKey.current = { author: authorizedBy, key: crypto.randomUUID() };
       const payload: StartRunInput = {
         pipelineId: registered.id, revision: registered.revision, authorizedBy, idempotencyKey: startKey.current.key,
@@ -136,63 +137,63 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
   }
 
   return <>
-    <Heading title={registered?.name ?? '治理流程'} description={`Pipeline · ${revisionLabel}`} actions={<>
-      <Button className="wb-button" onClick={register} disabled={busy || !dirty}>登记修订</Button>
-      <Button className="wb-button wb-primary" onClick={openAuthorize} disabled={!registered || dirty || busy}>授权执行</Button>
+    <Heading title={registered?.name ?? t('治理流程')} description={`Pipeline · ${revisionLabel}`} actions={<>
+      <Button className="wb-button" onClick={register} disabled={busy || !dirty}>{t('登记修订')}</Button>
+      <Button className="wb-button wb-primary" onClick={openAuthorize} disabled={!registered || dirty || busy}>{t('授权执行')}</Button>
     </>} />
     <Feedback error={authorizing ? undefined : error} status={status} />
     {(data.pipelines.length > 0 || registered) && <div className="wb-toolbar">
-      {data.pipelines.length > 0 && <label className="wb-inline-field">已登记流程
+      {data.pipelines.length > 0 && <label className="wb-inline-field">{t('已登记流程')}
         <select value={registered ? `${registered.id}:${registered.revision}` : ''} disabled={busy} onChange={event => {
           const selected = data.pipelines.find(item => `${item.id}:${item.revision}` === event.target.value);
           if (selected) navigate('pipelines', selected.id, undefined, selected.revision);
         }}>
-          <option value="" disabled>选择修订</option>
+          <option value="" disabled>{t('选择修订')}</option>
           {registered && !catalogRevisions.some(item => item.revision === registered.revision) &&
             <option value={`${registered.id}:${registered.revision}`}>{registered.name} · r{registered.revision}</option>}
           {data.pipelines.map(item => <option key={`${item.id}:${item.revision}`} value={`${item.id}:${item.revision}`}>{item.name} · r{item.revision}</option>)}
         </select>
       </label>}
-      {registered && <Button className="wb-button" disabled={busy} onClick={openDraft}>新建流程</Button>}
-      {newerRevision && <Button className="wb-button" disabled={busy} onClick={() => navigate('pipelines', registered?.id)}>打开最新修订</Button>}
+      {registered && <Button className="wb-button" disabled={busy} onClick={openDraft}>{t('新建流程')}</Button>}
+      {newerRevision && <Button className="wb-button" disabled={busy} onClick={() => navigate('pipelines', registered?.id)}>{t('打开最新修订')}</Button>}
     </div>}
     <div className="wb-editor-grid">
-      {executor === 'sql' ? <Panel title="转换 SQL" description="使用 data 访问固定输入版本。">
+      {executor === 'sql' ? <Panel title={t('转换 SQL')} description={t('使用 data 访问固定输入版本。')}>
         <NamedInputs datasets={data.datasets} inputs={inputs} onChange={setInputs} disabled={busy} />
-        <SqlEditor value={sql} label="转换 SQL" disabled={busy} onChange={setSql} />
+        <SqlEditor value={sql} label={t('转换 SQL')} disabled={busy} onChange={setSql} />
         <ParameterField value={parameters} onChange={setParameters} disabled={busy} />
-      </Panel> : <Panel title="Python 环境" description="在 Windows 上通过 open-data python prepare 审阅并准备本地脚本，然后填入返回的环境信息。">
+      </Panel> : <Panel title={t('Python 环境')} description={t('在 Windows 上通过 open-data python prepare 审阅并准备本地脚本，然后填入返回的环境信息。')}>
         <div className="wb-body wb-fields">
-          <label className="wb-field">Python 环境 ID<Input value={environmentId} onValueChange={setEnvironmentId} maxLength={36} disabled={busy} /></label>
-          <label className="wb-field">脚本 SHA-256<Input value={scriptSha256} onValueChange={setScriptSha256} maxLength={64} disabled={busy} /></label>
-          <label className="wb-field">环境 SHA-256<Input value={environmentSha256} onValueChange={setEnvironmentSha256} maxLength={64} disabled={busy} /></label>
-          <label className="wb-field">超时（毫秒）<Input value={timeoutMs} onValueChange={setTimeoutMs} inputMode="numeric" disabled={busy} /></label>
-          <label className="wb-field">随机种子（可选）<Input value={seed} onValueChange={setSeed} inputMode="numeric" disabled={busy} /></label>
+          <label className="wb-field">{t('Python 环境 ID')}<Input value={environmentId} onValueChange={setEnvironmentId} maxLength={36} disabled={busy} /></label>
+          <label className="wb-field">{t('脚本 SHA-256')}<Input value={scriptSha256} onValueChange={setScriptSha256} maxLength={64} disabled={busy} /></label>
+          <label className="wb-field">{t('环境 SHA-256')}<Input value={environmentSha256} onValueChange={setEnvironmentSha256} maxLength={64} disabled={busy} /></label>
+          <label className="wb-field">{t('超时（毫秒）')}<Input value={timeoutMs} onValueChange={setTimeoutMs} inputMode="numeric" disabled={busy} /></label>
+          <label className="wb-field">{t('随机种子（可选）')}<Input value={seed} onValueChange={setSeed} inputMode="numeric" disabled={busy} /></label>
         </div>
       </Panel>}
-      <Panel title="执行设置">
+      <Panel title={t('执行设置')}>
         <div className="wb-body wb-fields">
-          <label className="wb-field">执行器
+          <label className="wb-field">{t('执行器')}
             <select value={executor} onChange={event => setExecutor(event.target.value === 'python' ? 'python' : 'sql')} disabled={busy}>
-              <option value="sql">SQL</option><option value="python">Python（本地 Windows）</option>
+              <option value="sql">SQL</option><option value="python">{t('Python（本地 Windows）')}</option>
             </select>
           </label>
-          <label className="wb-field">流程名称<Input value={name} onValueChange={setName} maxLength={255} disabled={busy} /></label>
-          <DatasetSelect datasets={data.datasets} value={sourceId} onChange={setSourceId} label="输入版本" disabled={busy} />
-          <label className="wb-field">输出类型
+          <label className="wb-field">{t('流程名称')}<Input value={name} onValueChange={setName} maxLength={255} disabled={busy} /></label>
+          <DatasetSelect datasets={data.datasets} value={sourceId} onChange={setSourceId} label={t('输入版本')} disabled={busy} />
+          <label className="wb-field">{t('输出类型')}
             <select value={kind} onChange={event => setKind(event.target.value === 'new' ? 'new' : 'existing')} disabled={busy}>
-              <option value="existing">现有数据集</option><option value="new">派生数据集</option>
+              <option value="existing">{t('现有数据集')}</option><option value="new">{t('派生数据集')}</option>
             </select>
           </label>
-          {kind === 'existing' ? <label className="wb-field">目标数据集
+          {kind === 'existing' ? <label className="wb-field">{t('目标数据集')}
             <select value={targetId} onChange={event => setTargetId(event.target.value)} disabled={busy || !latestTargets.size}>
-              <option value="">{latestTargets.size ? '选择数据集' : '暂无数据集'}</option>
+              <option value="">{latestTargets.size ? t('选择数据集') : t('暂无数据集')}</option>
               {Array.from(latestTargets.values(), dataset => <option key={dataset.datasetId} value={dataset.datasetId}>{datasetLabel(dataset)}</option>)}
             </select>
-          </label> : <label className="wb-field">派生数据集名称
+          </label> : <label className="wb-field">{t('派生数据集名称')}
             <Input value={targetName} onValueChange={setTargetName} maxLength={255} disabled={busy} />
           </label>}
-          <label className="wb-field">输出存储
+          <label className="wb-field">{t('输出存储')}
             <select value={outputStorage} onChange={event => {
               const selected = event.target.value;
               setOutputStorage(selected === 'ducklake' || selected === 's3' ? selected : 'parquet');
@@ -200,47 +201,47 @@ function PipelineEditor({ workspacePath, data, resourceId, versionId, navigate, 
               <option value="parquet">Parquet</option><option value="ducklake">DuckLake</option><option value="s3">S3 Parquet</option>
             </select>
           </label>
-          {outputStorage === 's3' && <label className="wb-field">S3 连接配置名称
+          {outputStorage === 's3' && <label className="wb-field">{t('S3 连接配置名称')}
             <Input value={s3Profile} onValueChange={setS3Profile} pattern="[A-Z][A-Z0-9_]{0,47}" maxLength={48} disabled={busy} />
           </label>}
         </div>
       </Panel>
     </div>
-    <Panel title="质量规则" description="运行时对候选结果执行已登记的规则。"
-      actions={parsedContract.rules && <Badge>{parsedContract.rules.length} 条规则</Badge>}>
+    <Panel title={t('质量规则')} description={t('运行时对候选结果执行已登记的规则。')}
+      actions={parsedContract.rules && <Badge>{parsedContract.rules.length} {t('条规则')}</Badge>}>
       <div className="wb-body wb-fields">
-        <label className="wb-field">Contract（JSON 数组）
+        <label className="wb-field">{t('Contract（JSON 数组）')}
           <textarea className="wb-code-input" rows={Math.min(14, Math.max(4, contract.split('\n').length))} spellCheck={false}
             value={contract} onChange={event => { setContract(event.target.value); setContractEdited(true); }} disabled={busy}
             aria-invalid={contractEdited && Boolean(parsedContract.error)} aria-describedby="wb-contract-format" />
         </label>
-        <p id="wb-contract-format" className="wb-help">每条规则包含 <code>id</code>、<code>kind</code>、<code>column</code> 和 <code>severity</code>（<code>error</code> 或 <code>warning</code>）。支持 <code>not-null</code>、<code>unique</code>、<code>range</code>（<code>min</code>、<code>max</code>）和 <code>accepted-values</code>（<code>values</code>）。</p>
+        <p id="wb-contract-format" className="wb-help">{t('每条规则包含')} <code>id</code>、<code>kind</code>、<code>column</code> {t('和')} <code>severity</code>（<code>error</code> {t('或')} <code>warning</code>{t('）。支持')} <code>not-null</code>、<code>unique</code>、<code>range</code>（<code>min</code>、<code>max</code>{t('）和')} <code>accepted-values</code>（<code>values</code>）。</p>
         {contractEdited && parsedContract.error && <p className="wb-inline-error">{parsedContract.error}</p>}
       </div>
     </Panel>
-    {authorizing && registered && <Sheet title="授权执行" onClose={closeAuthorize}>
+    {authorizing && registered && <Sheet title={t('授权执行')} onClose={closeAuthorize}>
       <form className="wb-sheet-form" onSubmit={event => { event.preventDefault(); authorize(); }}>
         <div className="wb-sheet-body wb-fields">
           <Facts facts={[
-            ['流程修订', <code>{registered.name} @ r{registered.revision}</code>],
+            [t('流程修订'), <code>{registered.name} @ r{registered.revision}</code>],
             ...inputFacts(data.datasets, registered),
-            ['输出目标', registered.output.kind === 'new' ? registered.output.name : currentTarget ? datasetLabel(currentTarget) : registered.output.datasetId],
-            ...(registered.output.storage ? [['存储', registered.output.storage === 's3' ? `S3 · ${registered.output.s3Profile}` : 'DuckLake'] as [string, string]] : []),
-            ['质量规则', `${registered.contract.length} 条`],
+            [t('输出目标'), registered.output.kind === 'new' ? registered.output.name : currentTarget ? datasetLabel(currentTarget) : registered.output.datasetId],
+            ...(registered.output.storage ? [[t('存储'), registered.output.storage === 's3' ? `S3 · ${registered.output.s3Profile}` : 'DuckLake'] as [string, string]] : []),
+            [t('质量规则'), t('{0} 条', registered.contract.length)],
           ]} />
           {registered.python && <Facts facts={[
-            ['Python 环境 ID', <code>{registered.python.environmentId}</code>],
-            ['脚本 SHA-256', <code>{registered.python.scriptSha256}</code>],
-            ['环境 SHA-256', <code>{registered.python.environmentSha256}</code>],
+            [t('Python 环境 ID'), <code>{registered.python.environmentId}</code>],
+            [t('脚本 SHA-256'), <code>{registered.python.scriptSha256}</code>],
+            [t('环境 SHA-256'), <code>{registered.python.environmentSha256}</code>],
           ]} />}
-          <p className="wb-help">运行开始时记录目标数据集的当前版本。通过质量检查后，候选结果等待人工批准。</p>
-          <label className="wb-field">授权人<Input required maxLength={255} value={author} onValueChange={setAuthor} disabled={busy} /></label>
+          <p className="wb-help">{t('运行开始时记录目标数据集的当前版本。通过质量检查后，候选结果等待人工批准。')}</p>
+          <label className="wb-field">{t('授权人')}<Input required maxLength={255} value={author} onValueChange={setAuthor} disabled={busy} /></label>
           <Feedback error={error} />
         </div>
-        <footer className="wb-sheet-actions"><Button type="button" className="wb-button" onClick={closeAuthorize} disabled={busy}>取消</Button>
+        <footer className="wb-sheet-actions"><Button type="button" className="wb-button" onClick={closeAuthorize} disabled={busy}>{t('取消')}</Button>
           <Button type="submit" className="wb-button wb-primary" disabled={busy || !author.trim()}
-            data-agent-confirm={registered.python ? '以当前 Windows 用户身份执行已准备的本地 Python 脚本' : undefined}>
-            {busy ? '正在授权…' : '确认并执行'}</Button></footer>
+            data-agent-confirm={registered.python ? t('以当前 Windows 用户身份执行已准备的本地 Python 脚本') : undefined}>
+            {busy ? t('正在授权…') : t('确认并执行')}</Button></footer>
       </form>
     </Sheet>}
   </>;

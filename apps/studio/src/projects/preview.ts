@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 interface PreviewMeasurement {
@@ -33,20 +34,20 @@ function measure(root: HTMLElement, milliseconds: number): PreviewMeasurement {
   const bounds = root.getBoundingClientRect();
   const measurement: PreviewMeasurement = { width: Math.round(bounds.width), milliseconds, controls: 0, 视觉: [], 交互: [], 性能: [] };
   if (!bounds.width || root.scrollWidth > root.clientWidth + 1 || bounds.left < -1 || bounds.right > document.documentElement.clientWidth + 1) {
-    measurement.视觉.push(`页面宽度 ${measurement.width} px 超出可用范围，请减少并排列数或缩短长文本。`);
+    measurement.视觉.push(t('页面宽度 {0} px 超出可用范围，请减少并排列数或缩短长文本。', measurement.width));
   }
   for (const block of root.querySelectorAll<HTMLElement>('[data-component]')) {
     const name = `${block.querySelector('h3')?.textContent} (${block.dataset.component})`;
     const rect = block.getBoundingClientRect();
     if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1 || block.scrollWidth > block.clientWidth + 1) {
-      measurement.视觉.push(`${name} · 内容溢出，请增加组件宽度。`);
+      measurement.视觉.push(t('{0} · 内容溢出，请增加组件宽度。', name));
     }
     for (const action of block.querySelectorAll<HTMLElement>('button, a, summary, iframe, input, select, textarea')) {
       if (!action.getClientRects().length || action.matches(':disabled')) continue;
       measurement.controls++;
       const label = action.getAttribute('aria-label') || action.getAttribute('title') || action.textContent;
       if (!label?.trim() || action.tabIndex < 0) {
-        measurement.交互.push(`${name} · 请为 ${action.tagName.toLowerCase()} 提供可访问名称并支持键盘聚焦。`);
+        measurement.交互.push(t('{0} · 请为 {1} 提供可访问名称并支持键盘聚焦。', name, action.tagName.toLowerCase()));
         break;
       }
     }
@@ -56,12 +57,12 @@ function measure(root: HTMLElement, milliseconds: number): PreviewMeasurement {
       if (ratio === undefined) continue;
       measurement.contrast = Math.min(measurement.contrast ?? ratio, ratio);
       if (ratio < 4.5) {
-        measurement.视觉.push(`${name} · 文字对比度 ${ratio.toFixed(2)}:1，请改用达到 4.5:1 的文字颜色。`);
+        measurement.视觉.push(t('{0} · 文字对比度 {1}:1，请改用达到 4.5:1 的文字颜色。', name, ratio.toFixed(2)));
         break;
       }
     }
   }
-  if (milliseconds > 500) measurement.性能.push(`预览绘制 ${milliseconds} 毫秒，超过 500 毫秒目标。请减少每页组件或缩小证据范围后复检。`);
+  if (milliseconds > 500) measurement.性能.push(t('预览绘制 {0} 毫秒，超过 500 毫秒目标。请减少每页组件或缩小证据范围后复检。', milliseconds));
   return measurement;
 }
 

@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { useEffect, useRef, useState } from 'react';
 import { request } from '@/api';
 import type {
@@ -74,7 +75,7 @@ export function useAssistant(workspacePath: string, projectId?: string, onResult
     setWorking(true);
     setError('');
     try { await work(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : '请求失败'); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : t('请求失败')); }
     finally { setWorking(false); }
   }
 

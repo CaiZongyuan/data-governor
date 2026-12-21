@@ -1,3 +1,4 @@
+import { locale, t } from '@data-governor/ui/locale';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { request } from '@/api';
@@ -12,14 +13,14 @@ import type {
 import './context.css';
 
 const categories: Record<ContextItemKind, string> = {
-  system: '系统指令', toolDefinition: '工具定义', user: '用户消息', assistant: '助手回复',
-  selection: '选区', attachment: '附件', toolCall: '工具参数', toolResult: '工具结果', summary: '压缩摘要',
+  system: t('系统指令'), toolDefinition: t('工具定义'), user: t('用户消息'), assistant: t('助手回复'),
+  selection: t('选区'), attachment: t('附件'), toolCall: t('工具参数'), toolResult: t('工具结果'), summary: t('压缩摘要'),
 };
-const statuses = { running: '进行中', completed: '完成', failed: '失败', aborted: '已取消', interrupted: '已中断' };
-const exclusions = { compacted: '已压缩', reset: '已重置', excluded: '已排除' };
-const count = new Intl.NumberFormat('zh-CN');
+const statuses = { running: t('进行中'), completed: t('完成'), failed: t('失败'), aborted: t('已取消'), interrupted: t('已中断') };
+const exclusions = { compacted: t('已压缩'), reset: t('已重置'), excluded: t('已排除') };
+const count = new Intl.NumberFormat(locale);
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
-const clock = new Intl.DateTimeFormat('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const clock = new Intl.DateTimeFormat(locale, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function percentage(tokens: number, capacity: number) {
   const ratio = capacity > 0 ? Math.min(100, Math.max(0, 100 * tokens / capacity)) : 0;
@@ -37,10 +38,10 @@ function elapsed(milliseconds: number) {
 export function ContextMeter({ snapshot, open }: { snapshot?: ChatSnapshot; open(): void }) {
   const meter = snapshot?.context;
   const { ratio, label } = percentage(meter?.usedTokens ?? 0, meter?.contextWindow ?? 0);
-  const title = meter ? `上下文${meter.estimated ? '估算' : ''}占用 ${label} · ${count.format(meter.usedTokens)} / ${count.format(meter.contextWindow)} tokens` : '上下文检查器';
+  const title = meter ? t('上下文{0}占用 {1} · {2} / {3} tokens', meter.estimated ? t('估算') : '', label, count.format(meter.usedTokens), count.format(meter.contextWindow)) : t('上下文检查器');
   const color = ratio >= 90 ? 'var(--danger)' : ratio >= 70 ? 'var(--warn)' : 'var(--brand)';
   return <Button type="button" variant="ghost" size="xs" className="ctx-meter" title={title} data-context-meter=""
-    aria-label="上下文检查器" aria-haspopup="dialog" onClick={open}>
+    aria-label={t('上下文检查器')} aria-haspopup="dialog" onClick={open}>
     <span aria-hidden="true" className="ctx-ring" style={{ background: `conic-gradient(${color} ${ratio}%, var(--border-strong) 0)` }} />
     {meter && <span>{meter.estimated && ratio >= 1 && '≈'}{label}</span>}
   </Button>;
@@ -61,17 +62,17 @@ function Composition({ meter, items, call }: { meter: Meter; items: ContextItem[
     .map(kind => ({ kind, tokens: totals[kind] ?? 0 })).filter(item => item.tokens > 0);
   const total = segments.reduce((sum, item) => sum + item.tokens, 0);
   const { ratio, label } = percentage(meter.usedTokens, meter.contextWindow);
-  return <section className="ctx-composition" aria-label="窗口占用">
-    <div className="ctx-line"><h3>上下文窗口</h3><small>{meter.estimated && '估算 · '}{count.format(meter.usedTokens)} / {count.format(meter.contextWindow)} tokens</small>
+  return <section className="ctx-composition" aria-label={t('窗口占用')}>
+    <div className="ctx-line"><h3>{t('上下文窗口')}</h3><small>{meter.estimated && `${t('估算 ·')} `}{count.format(meter.usedTokens)} / {count.format(meter.contextWindow)} tokens</small>
       <strong>{label}</strong></div>
-    <div className="ctx-bar" role="img" aria-label={`已用 ${label}，剩余 ${count.format(meter.availableTokens)} tokens`}>
-      {segments.map(({ kind, tokens }) => <span key={kind} data-kind={kind} title={`${categories[kind]} · 约 ${count.format(tokens)} tokens`}
+    <div className="ctx-bar" role="img" aria-label={t('已用 {0}，剩余 {1} tokens', label, count.format(meter.availableTokens))}>
+      {segments.map(({ kind, tokens }) => <span key={kind} data-kind={kind} title={t('{0} · 约 {1} tokens', categories[kind], count.format(tokens))}
         style={{ width: `${ratio * tokens / total}%` }} />)}
       {!total && <span style={{ width: `${ratio}%` }} />}
     </div>
-    <div className="ctx-line ctx-window-hint"><small>剩余 {count.format(meter.availableTokens)}</small>
-      <small>最大输出 {count.format(meter.maxOutputTokens)}</small></div>
-    {!!segments.length && <div className="ctx-breakdown" aria-label="各项占用估算">
+    <div className="ctx-line ctx-window-hint"><small>{t('剩余')} {count.format(meter.availableTokens)}</small>
+      <small>{t('最大输出')} {count.format(meter.maxOutputTokens)}</small></div>
+    {!!segments.length && <div className="ctx-breakdown" aria-label={t('各项占用估算')}>
       {segments.map(({ kind, tokens }) => <span key={kind}><i data-kind={kind} />{categories[kind]} <small>≈{count.format(tokens)}</small></span>)}
     </div>}
   </section>;
@@ -80,28 +81,28 @@ function Composition({ meter, items, call }: { meter: Meter; items: ContextItem[
 function Usage({ usage, call, model }: { usage?: ContextUsage; call?: ModelCallSummary; model: string }) {
   const reported = usage && usage.totalTokens > 0;
   const output = reported ? usage.outputTokens : call?.estimate.outputTokens;
-  return <dl className="ctx-usage" aria-label={call ? '本次调用用量' : '会话累计用量'}>
+  return <dl className="ctx-usage" aria-label={call ? t('本次调用用量') : t('会话累计用量')}>
     {reported && <>
-      <div><dt>未缓存输入</dt><dd>{count.format(usage.inputTokens)}</dd></div>
-      <div><dt>缓存读取</dt><dd>{count.format(usage.cacheRead)}</dd></div>
-      <div><dt>缓存写入</dt><dd>{count.format(usage.cacheWrite)}</dd></div>
+      <div><dt>{t('未缓存输入')}</dt><dd>{count.format(usage.inputTokens)}</dd></div>
+      <div><dt>{t('缓存读取')}</dt><dd>{count.format(usage.cacheRead)}</dd></div>
+      <div><dt>{t('缓存写入')}</dt><dd>{count.format(usage.cacheWrite)}</dd></div>
     </>}
-    {output !== undefined && <div><dt>输出</dt><dd>{!reported && '≈'}{count.format(output)}</dd></div>}
-    {reported && <div><dt>{call ? '本次合计' : '会话累计'}</dt><dd>{count.format(usage.totalTokens)}</dd></div>}
-    {call?.durationMs != null && <div><dt>耗时</dt><dd>{elapsed(call.durationMs)}</dd></div>}
-    {call?.ttftMs != null && <div><dt>首字延迟</dt><dd>{elapsed(call.ttftMs)}</dd></div>}
-    <div><dt>{call ? '费用' : '会话费用'}</dt><dd>{reported ? currency.format(usage.cost) : model === 'studio/northstar' ? '本地流程' : '未报告'}</dd></div>
+    {output !== undefined && <div><dt>{t('输出')}</dt><dd>{!reported && '≈'}{count.format(output)}</dd></div>}
+    {reported && <div><dt>{call ? t('本次合计') : t('会话累计')}</dt><dd>{count.format(usage.totalTokens)}</dd></div>}
+    {call?.durationMs != null && <div><dt>{t('耗时')}</dt><dd>{elapsed(call.durationMs)}</dd></div>}
+    {call?.ttftMs != null && <div><dt>{t('首字延迟')}</dt><dd>{elapsed(call.ttftMs)}</dd></div>}
+    <div><dt>{call ? t('费用') : t('会话费用')}</dt><dd>{reported ? currency.format(usage.cost) : model === 'studio/northstar' ? t('本地流程') : t('未报告')}</dd></div>
   </dl>;
 }
 
 function CurrentSelection({ selection }: { selection: Selection }) {
   const fields = [
-    ['项目', selection.projectId], ['修订', selection.revision], ['页面', selection.viewId], ['组件', selection.componentId],
-    ['分析', selection.analysisId], ['发现', selection.findingId], ['指标', selection.metric],
-    ['筛选', selection.filters], ['输入', selection.inputs],
+    [t('项目'), selection.projectId], [t('修订'), selection.revision], [t('页面'), selection.viewId], [t('组件'), selection.componentId],
+    [t('分析'), selection.analysisId], [t('发现'), selection.findingId], [t('指标'), selection.metric],
+    [t('筛选'), selection.filters], [t('输入'), selection.inputs],
   ];
   return <details className="ctx-selection">
-    <summary><Icon name="chevron-right" />当前选区 <span>{selection.label ?? selection.componentId ?? selection.viewId}</span></summary>
+    <summary><Icon name="chevron-right" />{t('当前选区')} <span>{selection.label ?? selection.componentId ?? selection.viewId}</span></summary>
     <dl>{fields.map(([label, value]) => value != null && <div key={String(label)}>
       <dt>{String(label)}</dt><dd>{typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)}</dd>
     </div>)}</dl>
@@ -112,23 +113,23 @@ function ItemList({ input, output, excluded }: Pick<ModelCallDetail, 'input' | '
   const [query, setQuery] = useState('');
   const keyword = query.trim().toLowerCase();
   const sections = [
-    { name: '压缩摘要', items: input.filter(item => item.kind === 'summary') },
-    { name: '输入', items: input.filter(item => item.kind !== 'summary') },
-    { name: '输出', items: output },
-    { name: '已排除', items: excluded },
+    { name: t('压缩摘要'), items: input.filter(item => item.kind === 'summary') },
+    { name: t('输入'), items: input.filter(item => item.kind !== 'summary') },
+    { name: t('输出'), items: output },
+    { name: t('已排除'), items: excluded },
   ].map(group => ({ ...group, items: group.items.filter(item => Object.hasOwn(categories, item.kind) &&
     (!keyword || `${categories[item.kind]} ${item.label} ${item.content}`.toLowerCase().includes(keyword))) }));
   const matches = sections.reduce((sum, section) => sum + section.items.length, 0);
   return <div className="ctx-items">
     <div className="ctx-search"><Icon name="search" />
-      <Input type="search" aria-label="搜索上下文" placeholder="搜索标题、消息或工具内容" value={query} onValueChange={setQuery} />
-      <small aria-live="polite">{matches} 项</small>
+      <Input type="search" aria-label={t('搜索上下文')} placeholder={t('搜索标题、消息或工具内容')} value={query} onValueChange={setQuery} />
+      <small aria-live="polite">{matches} {t('项')}</small>
     </div>
-    {!matches && <p className="ctx-state">{keyword ? '没有匹配的上下文条目。' : '暂无上下文条目。'}</p>}
+    {!matches && <p className="ctx-state">{keyword ? t('没有匹配的上下文条目。') : t('暂无上下文条目。')}</p>}
     {sections.map(({ name, items }) => items.length > 0 && <section key={name}>
-      <div className="ctx-line"><h3>{name} · {items.length}</h3><small>估算 {count.format(items.reduce((sum, item) => sum + item.tokens, 0))} tokens</small></div>
+      <div className="ctx-line"><h3>{name} · {items.length}</h3><small>{t('估算')} {count.format(items.reduce((sum, item) => sum + item.tokens, 0))} tokens</small></div>
       {items.map((item, index) => <details className="ctx-entry" key={`${item.entryId}:${index}:${item.kind}:${Boolean(keyword)}`}
-        open={Boolean(keyword) || name === '压缩摘要'}>
+        open={Boolean(keyword) || name === t('压缩摘要')}>
         <summary>
           <Icon name="chevron-right" /><i data-kind={item.kind} />
           <span className="ctx-item-label">{categories[item.kind]}</span>
@@ -136,8 +137,8 @@ function ItemList({ input, output, excluded }: Pick<ModelCallDetail, 'input' | '
           {item.reason && <small>{exclusions[item.reason]}</small>}
           <small>≈{count.format(item.tokens)}</small>
         </summary>
-        <pre>{item.content || '正文未保留'}</pre>
-        {item.truncated && <small>仅保留部分内容</small>}
+        <pre>{item.content || t('正文未保留')}</pre>
+        {item.truncated && <small>{t('仅保留部分内容')}</small>}
       </details>)}
     </section>)}
   </div>;
@@ -161,13 +162,13 @@ function useContextData<T>(path: string | undefined, refresh: string) {
 function Timeline({ calls, selected, select }: {
   calls: ModelCallSummary[]; selected?: string; select(id?: string): void;
 }) {
-  return <nav className="ctx-timeline" aria-label="上下文调用记录">
+  return <nav className="ctx-timeline" aria-label={t('上下文调用记录')}>
     <Button type="button" size="sm" variant="ghost" aria-current={!selected} onClick={() => select()}>
-      <span className="ctx-line"><Icon name="history" />当前上下文</span><small>{calls.length} 次调用</small>
+      <span className="ctx-line"><Icon name="history" />{t('当前上下文')}</span><small>{calls.length} {t('次调用')}</small>
     </Button>
     {calls.map((call, index) => <Button type="button" key={call.id} size="sm" variant="ghost" aria-current={selected === call.id}
-      title={`${call.model} · ${new Date(call.startedAt).toLocaleString('zh-CN')}`} onClick={() => select(call.id)}>
-      <span className="ctx-line"><span>{call.kind === 'generation' ? '调用' : '压缩'} {calls.length - index}</span>
+      title={`${call.model} · ${new Date(call.startedAt).toLocaleString(locale)}`} onClick={() => select(call.id)}>
+      <span className="ctx-line"><span>{call.kind === 'generation' ? t('调用') : t('压缩')} {calls.length - index}</span>
         <small data-status={call.status}>{statuses[call.status]}</small></span>
       <span className="ctx-line"><small>{clock.format(call.startedAt)}</small>
         <small>{call.usage ? count.format(promptTokens(call.usage)) : `≈${count.format(call.estimate.inputTokens)}`} tokens</small></span>
@@ -215,9 +216,9 @@ function InspectorBody({ sessionId, snapshot, selection, initialCall }: Inspecto
   const retry = () => setAttempt(previous => previous + 1);
   return <>
     <div className="ctx-heading">
-      <DialogTitle>上下文检查器</DialogTitle>
-      <DialogDescription>{model === 'studio/northstar' ? '北辰 · 本地流程' : model || '数据助手'}</DialogDescription>
-      {sessionId && <Button type="button" size="icon-sm" variant="ghost" aria-label="刷新上下文" title="刷新上下文" onClick={retry}>
+      <DialogTitle>{t('上下文检查器')}</DialogTitle>
+      <DialogDescription>{model === 'studio/northstar' ? t('北辰 · 本地流程') : model || t('数据助手')}</DialogDescription>
+      {sessionId && <Button type="button" size="icon-sm" variant="ghost" aria-label={t('刷新上下文')} title={t('刷新上下文')} onClick={retry}>
         <Icon name="rotate-ccw" />
       </Button>}
     </div>
@@ -225,17 +226,17 @@ function InspectorBody({ sessionId, snapshot, selection, initialCall }: Inspecto
       <Timeline calls={calls} selected={call?.id} select={setSelected} />
       <div key={call?.id ?? 'current'} className="ctx-body">
         {summary && <div className="ctx-line ctx-time">
-          <h3>{summary.kind === 'compaction' ? '压缩上下文' : '模型调用'} · {statuses[summary.status]}</h3>
-          <small>{new Date(summary.startedAt).toLocaleString('zh-CN')}</small>
+          <h3>{summary.kind === 'compaction' ? t('压缩上下文') : t('模型调用')} · {statuses[summary.status]}</h3>
+          <small>{new Date(summary.startedAt).toLocaleString(locale)}</small>
         </div>}
         {meter && <Composition meter={meter} items={entries} call={summary} />}
         {session?.data && <Usage usage={summary ? summary.usage : session.data.usage} call={summary} model={model ?? ''} />}
         {!call && selection && <CurrentSelection selection={selection} />}
-        {failed ? <div role="alert" className="ctx-state">上下文读取失败。
-          <Button type="button" variant="link" size="sm" onClick={retry}>重试</Button>
-        </div> : loading ? <p className="ctx-state" role="status">正在读取上下文…</p>
-          : call && !call.detailsAvailable ? <p className="ctx-state">本次调用仅保留用量和时间记录。</p>
-          : !sessionId || (!call && !calls.length && !entries.length && !excluded.length) ? <p className="ctx-state">这段会话还没有调用记录。</p>
+        {failed ? <div role="alert" className="ctx-state">{t('上下文读取失败。')}
+          <Button type="button" variant="link" size="sm" onClick={retry}>{t('重试')}</Button>
+        </div> : loading ? <p className="ctx-state" role="status">{t('正在读取上下文…')}</p>
+          : call && !call.detailsAvailable ? <p className="ctx-state">{t('本次调用仅保留用量和时间记录。')}</p>
+          : !sessionId || (!call && !calls.length && !entries.length && !excluded.length) ? <p className="ctx-state">{t('这段会话还没有调用记录。')}</p>
           : <ItemList input={entries} excluded={excluded} output={call ? detail?.data?.output ?? [] : []} />}
       </div>
     </div>

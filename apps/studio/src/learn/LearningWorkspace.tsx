@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { useEffect, useRef, useState } from 'react';
 import { learnRoutes, type LearningAction, type LearningCreate, type LearningState } from '@data-governor/protocol/learn';
 import { lessons } from '@data-governor/protocol/lessons';
@@ -50,40 +51,40 @@ export function LearningStart({ enter, replay, openProject, openLab }: {
 
   const action = <Button variant={openProject ? 'outline' : 'default'} disabled={busy} onClick={() => start()}>
     <Icon name={error ? 'rotate-ccw' : 'play'} />
-    {busy ? '正在准备数据…' : error ? '重试' : replay ? '确认重练' : '开始调查'}
+    {busy ? t('正在准备数据…') : error ? t('重试') : replay ? t('确认重练') : t('开始调查')}
   </Button>;
   if (replay) return <>
-    <Button size="sm" variant="ghost" onClick={() => setConfirm(true)}><Icon name="rotate-ccw" />在新工作区重练</Button>
+    <Button size="sm" variant="ghost" onClick={() => setConfirm(true)}><Icon name="rotate-ccw" />{t('在新工作区重练')}</Button>
     <Dialog open={confirm} onOpenChange={open => { if (!busy) setConfirm(open); }}>
       <DialogContent showCloseButton={!busy}>
-        <DialogHeader><DialogTitle>重练第 {replay.chapter} 章</DialogTitle>
+        <DialogHeader><DialogTitle>{t('重练第')} {replay.chapter} {t('章')}</DialogTitle>
           <DialogDescription>{replay.chapter >= 10
-            ? '在新工作区运行并提交已解锁的标准教学前置流程，保留原练习。前置流程使用内置模板。'
-            : '创建同样规模的新工作区，保留原练习和历史修订。'}</DialogDescription>
+            ? t('在新工作区运行并提交已解锁的标准教学前置流程，保留原练习。前置流程使用内置模板。')
+            : t('创建同样规模的新工作区，保留原练习和历史修订。')}</DialogDescription>
         </DialogHeader>
         <ErrorNotice error={error} />
-        <div className="actions"><Button variant="outline" disabled={busy} onClick={() => setConfirm(false)}>返回</Button>{action}</div>
+        <div className="actions"><Button variant="outline" disabled={busy} onClick={() => setConfirm(false)}>{t('返回')}</Button>{action}</div>
       </DialogContent>
     </Dialog>
   </>;
   return <>
     {openLab && <section className="lab-entry">
-      <div><small>北辰零售 · 决策实验室</small><h2>下周订多少货，才不会压太多库存？</h2>
-        <p>用 31 天模拟销量训练模型，调整预算，比较缺货和积压的代价。</p></div>
-      <Button disabled={busy} onClick={() => start(true, true)}>模拟补货 <Icon name="arrow-right" /></Button>
+      <div><small>{t('北辰零售 · 决策实验室')}</small><h2>{t('下周订多少货，才不会压太多库存？')}</h2>
+        <p>{t('用 31 天模拟销量训练模型，调整预算，比较缺货和积压的代价。')}</p></div>
+      <Button disabled={busy} onClick={() => start(true, true)}>{t('模拟补货')} <Icon name="arrow-right" /></Button>
     </section>}
-    <section className="learn-start" aria-label="北辰零售调查模板">
-    <div><h2>北辰零售 · 3 月销售对账</h2><p>销售和财务的月报为什么相差 {scale === 'standard' ? '124 万元' : '这么多'}？</p></div>
+    <section className="learn-start" aria-label={t('北辰零售调查模板')}>
+    <div><h2>{t('北辰零售 · 3 月销售对账')}</h2><p>{t('销售和财务的月报为什么相差')} {scale === 'standard' ? t('124 万元') : t('这么多')}？</p></div>
     <div className="actions">
-      <select aria-label="练习规模" disabled={busy} value={scale} onChange={event => {
+      <select aria-label={t('练习规模')} disabled={busy} value={scale} onChange={event => {
         setScale(event.target.value as LearningCreate['scale']);
         pending.current = undefined;
         setError(undefined);
       }}>
-        <option value="standard">Standard · 10 万单</option><option value="mini">Mini · 1,000 单</option>
+        <option value="standard">{t('Standard · 10 万单')}</option><option value="mini">{t('Mini · 1,000 单')}</option>
       </select>
       {action}
-      {openProject && <Button disabled={busy} onClick={() => start(true)}>打开对账项目 <Icon name="arrow-right" /></Button>}
+      {openProject && <Button disabled={busy} onClick={() => start(true)}>{t('打开对账项目')} <Icon name="arrow-right" /></Button>}
     </div>
     <ErrorNotice error={error} />
     </section>
@@ -101,7 +102,7 @@ async function northstar(state: LearningState) {
   const { workspacePath, datasets } = state;
   const projects = await request<Project[]>(projectRoutes.list, { workspacePath });
   return projects.find(item => usesLessonData(item, state)) ??
-    await request<Project>(projectRoutes.create, { workspacePath, name: '北辰零售', template: 'northstar', bindings: datasets });
+    await request<Project>(projectRoutes.create, { workspacePath, name: t('北辰零售'), template: 'northstar', bindings: datasets });
 }
 
 export function LearningWorkspace({ data, refresh, enter, ask, update, projects, openProject }: {
@@ -131,7 +132,7 @@ export function LearningWorkspace({ data, refresh, enter, ask, update, projects,
       const result = await request<LearningState>(learnRoutes.act, { workspacePath, revision: state.revision, chapter: state.chapter, ...action });
       setState(result);
       if (action.action === 'mode' && action.mode === 'delegate') {
-        ask(`请为北辰零售第 ${state.chapter} 章准备草稿。${lessons[state.chapter - 1].goal} 请用 learn_practice 生成并用 learn_feedback 说明证据和影响，运行授权和审批由我处理。`);
+        ask(t('请为北辰零售第 {0} 章准备草稿。{1} 请用 learn_practice 生成并用 learn_feedback 说明证据和影响，运行授权和审批由我处理。', state.chapter, lessons[state.chapter - 1].goal));
       } else {
         void refresh().catch(() => {});
       }
@@ -147,15 +148,15 @@ export function LearningWorkspace({ data, refresh, enter, ask, update, projects,
     setAttempt(previous => previous + 1);
     void refresh().catch(() => {});
   };
-  const notice = <ErrorNotice error={error} action={<Button size="sm" variant="outline" onClick={reload}>刷新进度</Button>} />;
+  const notice = <ErrorNotice error={error} action={<Button size="sm" variant="outline" onClick={reload}>{t('刷新进度')}</Button>} />;
   if (!state) {
-    return <><PageHeading title="模板与学习" />{notice}{!error && (state === null ? <LearningStart enter={enter} /> : <Busy />)}</>;
+    return <><PageHeading title={t('模板与学习')} />{notice}{!error && (state === null ? <LearningStart enter={enter} /> : <Busy />)}</>;
   }
   const project = projects.find(item => usesLessonData(item, state));
   return <>
     <Button className="lesson-project" size="sm" variant="outline" disabled={busy} onClick={async () => {
       try { openProject(project ?? await northstar(state)); } catch (cause) { setError(cause); }
-    }}><Icon name="folder-open" />打开对账项目</Button>
+    }}><Icon name="folder-open" />{t('打开对账项目')}</Button>
     <Lesson key={state.chapter} {...{ state, data, busy, act, reload, notice, ask }}
       replay={<LearningStart enter={enter} replay={state} />} />
   </>;

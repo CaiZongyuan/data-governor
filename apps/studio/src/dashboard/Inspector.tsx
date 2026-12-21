@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
 import { dashboardLimits } from '@data-governor/protocol/dashboard';
 import type { DashboardView } from '@data-governor/protocol/dashboard';
@@ -40,25 +41,25 @@ export function Inspector({ arrangement, columns, layout, active, changeArrangem
     changeLayout(next);
   }
 
-  return <aside aria-label="配置检查器" className="dash-rail"><Card size="sm">
-    <CardHeader><CardTitle><h2><Icon name="layout-grid" />配置检查器</h2></CardTitle></CardHeader>
+  return <aside aria-label={t('配置检查器')} className="dash-rail"><Card size="sm">
+    <CardHeader><CardTitle><h2><Icon name="layout-grid" />{t('配置检查器')}</h2></CardTitle></CardHeader>
     <CardContent className="dash-inspector-body">
-      <Choice label="组件排列" value={arrangement} items={options({ vconcat: '上下排列', hconcat: '左右并排' })}
+      <Choice label={t('组件排列')} value={arrangement} items={options({ vconcat: t('上下排列'), hconcat: t('左右并排') })}
         onChange={next => changeArrangement(next === 'hconcat' ? 'hconcat' : 'vconcat')} />
       <div className="dash-actions">
         <Button size="sm" variant="outline" disabled={!canAdd || !fieldOptions.length} onClick={() => add(chartFor(columns, layout))}>
-          <Icon name="chart-bar" data-icon="inline-start" />添加图表</Button>
+          <Icon name="chart-bar" data-icon="inline-start" />{t('添加图表')}</Button>
         <Button size="sm" variant="outline" disabled={!canAdd || !fieldOptions.length} onClick={() => add(tableFor(columns))}>
-          <Icon name="table" data-icon="inline-start" />添加明细表</Button>
+          <Icon name="table" data-icon="inline-start" />{t('添加明细表')}</Button>
       </div>
       {view && <>
         <Separator />
         <FieldGroup>
-          <Choice label="当前组件" value={view.id} items={layout.map(item => ({ value: item.id, label: viewTitle(item) }))} onChange={select} />
-          <TextField label="组件标题" value={view.title ?? ''} placeholder={viewTitle({ ...view, title: undefined })} maxLength={255}
+          <Choice label={t('当前组件')} value={view.id} items={layout.map(item => ({ value: item.id, label: viewTitle(item) }))} onChange={select} />
+          <TextField label={t('组件标题')} value={view.title ?? ''} placeholder={viewTitle({ ...view, title: undefined })} maxLength={255}
             onValueChange={title => update({ ...view, title: title || undefined })} />
           {view.kind === 'table' ? <FieldSet>
-            <FieldLegend variant="label">明细列</FieldLegend>
+            <FieldLegend variant="label">{t('明细列')}</FieldLegend>
             <div className="dash-column-choices">{fieldOptions.map(({ value }) => {
               const checked = view.columns.includes(value);
               return <label key={value}>
@@ -70,28 +71,28 @@ export function Inspector({ arrangement, columns, layout, active, changeArrangem
               </label>;
             })}</div>
           </FieldSet> : <>
-            <Choice label="图表类型" value={view.kind} items={options({ bar: kindNames.bar, line: kindNames.line })}
+            <Choice label={t('图表类型')} value={view.kind} items={options({ bar: kindNames.bar, line: kindNames.line })}
               onChange={next => update({ ...view, kind: next === 'line' ? 'line' : 'bar' })} />
-            <Choice label="X 轴字段" value={view.dimension} items={fieldOptions} onChange={dimension => update({ ...view, dimension })} />
-            <Choice label="聚合方式" value={view.aggregate} items={options(measures.length ? aggregateNames : { count: aggregateNames.count })}
+            <Choice label={t('X 轴字段')} value={view.dimension} items={fieldOptions} onChange={dimension => update({ ...view, dimension })} />
+            <Choice label={t('聚合方式')} value={view.aggregate} items={options(measures.length ? aggregateNames : { count: aggregateNames.count })}
               onChange={next => {
                 const aggregate = next as Chart['aggregate'];
                 update({ ...view, aggregate, measure: aggregate === 'count' ? undefined : view.measure ?? measures[0]?.value });
               }} />
-            {view.aggregate !== 'count' && <Choice label="Y 轴字段" value={view.measure ?? null} items={measures}
+            {view.aggregate !== 'count' && <Choice label={t('Y 轴字段')} value={view.measure ?? null} items={measures}
               onChange={measure => update({ ...view, measure })} />}
           </>}
         </FieldGroup>
         <div className="dash-actions">
-          <Button size="sm" variant="outline" disabled={index <= 0} onClick={() => move(-1)}>前移</Button>
-          <Button size="sm" variant="outline" disabled={index === layout.length - 1} onClick={() => move(1)}>后移</Button>
+          <Button size="sm" variant="outline" disabled={index <= 0} onClick={() => move(-1)}>{t('前移')}</Button>
+          <Button size="sm" variant="outline" disabled={index === layout.length - 1} onClick={() => move(1)}>{t('后移')}</Button>
           <Button size="sm" variant="ghost" onClick={() => {
             const next = layout.filter(item => item.id !== view.id);
             changeLayout(next);
             select(next[Math.min(index, next.length - 1)]?.id);
-          }}>移除组件</Button>
+          }}>{t('移除组件')}</Button>
         </div>
-        <p className="muted" role="status">位置 {index + 1} / {layout.length}</p>
+        <p className="muted" role="status">{t('位置')} {index + 1} / {layout.length}</p>
       </>}
     </CardContent>
   </Card></aside>;

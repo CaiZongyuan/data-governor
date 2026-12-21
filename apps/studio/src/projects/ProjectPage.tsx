@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import { useEffect, useState } from 'react';
 import { projectRoutes, type Analysis, type AnalyzeInput, type Project } from '@data-governor/protocol/project';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
@@ -31,10 +32,10 @@ function useRevision(workspacePath: string, id?: string, revision?: number, embe
 
 export function EmbeddedPage({ workspacePath, id, revision, page }: { workspacePath: string; id?: string; revision?: number; page?: string }) {
   const { result, error } = useRevision(workspacePath, id, revision, true);
-  if (!id || !revision) return <p>请指定已应用的项目和修订号。</p>;
+  if (!id || !revision) return <p>{t('请指定已应用的项目和修订号。')}</p>;
   if (!result) return error ? <ErrorNotice error={error} /> : <Busy />;
   return <main className="embed-page">
-    <PageHeading title={result.name} description={`已应用 · r${result.revision}`} />
+    <PageHeading title={result.name} description={t('已应用 · r{0}', result.revision)} />
     <ProjectRenderer project={result} viewId={page} extensions={extensions} />
   </main>;
 }
@@ -76,21 +77,21 @@ function BranchToolbar({ project, analysis, busy, branch }: {
   const original = parent && project.views.find(page => page.blocks.some(block =>
     parent.findings.some(finding => finding.id === block.findingId)));
   return <details className="project-trace">
-    <summary>分析分支{parent ? ' · 对照原分析' : ''}</summary>
+    <summary>{t('分析分支')}{parent ? ` ${t('· 对照原分析')}` : ''}</summary>
     {parent && <div className="actions">
       <span>{parent.findings[0]?.summary}</span>
-      {original && <ResourceLink className="text-link" to={{ view: 'projects', resourceId: project.id, versionId: original.id }}>查看原页</ResourceLink>}
+      {original && <ResourceLink className="text-link" to={{ view: 'projects', resourceId: project.id, versionId: original.id }}>{t('查看原页')}</ResourceLink>}
     </div>}
     <div className="project-fields">
-      <Choice label="基准分析" value={source.id} disabled={busy} onChange={setSourceId} items={project.analyses.map(item => ({
+      <Choice label={t('基准分析')} value={source.id} disabled={busy} onChange={setSourceId} items={project.analyses.map(item => ({
         value: item.id, label: `${item.findings[0]?.title ?? item.question} · ${formatDate(item.createdAt)}`,
       }))} />
-      <Choice label="复跑输入" items={options({ fixed: '固定版本', latest: '最新版本', 'as-of': '指定时间' })} value={policy ?? null}
+      <Choice label={t('复跑输入')} items={options({ fixed: t('固定版本'), latest: t('最新版本'), 'as-of': t('指定时间') })} value={policy ?? null}
         disabled={busy} onChange={value => setPolicy(value as AnalyzeInput['policy'])} />
-      {policy === 'as-of' && <TextField label="数据截至" type="datetime-local" value={asOf} onValueChange={setAsOf} />}
+      {policy === 'as-of' && <TextField label={t('数据截至')} type="datetime-local" value={asOf} onValueChange={setAsOf} />}
       <Button variant="outline" disabled={busy || policy === 'as-of' && !asOf}
         onClick={() => branch(source, policy, policy === 'as-of' ? new Date(asOf).toISOString() : undefined)}>
-        <Icon name="workflow" />复跑并保留原页
+        <Icon name="workflow" />{t('复跑并保留原页')}
       </Button>
     </div>
   </details>;
@@ -169,29 +170,29 @@ function Workspace({ id, project, head, page, revision, data, navigate, open, re
   }
   const notice = <>
     <ErrorNotice error={error} />
-    {busy && <Busy>正在核对项目…</Busy>}
-    {conflict && <p role="alert" className="status-warn">基准 r{edit.original.revision} 已过期。当前版本为 r{head?.revision}，请先核对两份草稿。</p>}
+    {busy && <Busy>{t('正在核对项目…')}</Busy>}
+    {conflict && <p role="alert" className="status-warn">{t('基准 r')}{edit.original.revision} {t('已过期。当前版本为 r')}{head?.revision}{t('，请先核对两份草稿。')}</p>}
   </>;
   if (preview && checks) return <div className="project-stack">
-    <PageHeading title="发布前预览" description={`${draft.name} · 基准 r${draft.revision}`} />
+    <PageHeading title={t('发布前预览')} description={t('{0} · 基准 r{1}', draft.name, draft.revision)} />
     {notice}
     {changes.length > 0 && <ul className="change-list">{changes.map((change, index) => <li key={`${index}:${change}`}>{change}</li>)}</ul>}
-    <div className="project-checks" aria-label="发布检查">{Object.entries(checks).map(([label, diagnostics]) => <div key={label}>
-      <strong>{label}</strong>{measurement ? <span className={diagnostics.length ? 'status-warn' : 'status-good'}>{diagnostics.length ? `${diagnostics.length} 项待修复` : '通过'}</span> : <span>测量中</span>}
+    <div className="project-checks" aria-label={t('发布检查')}>{Object.entries(checks).map(([label, diagnostics]) => <div key={label}>
+      <strong>{label}</strong>{measurement ? <span className={diagnostics.length ? 'status-warn' : 'status-good'}>{diagnostics.length ? t('{0} 项待修复', diagnostics.length) : t('通过')}</span> : <span>{t('测量中')}</span>}
     </div>)}</div>
-    {measurement && <small className="muted" role="status">预览宽度 {measurement.width} px · {measurement.controls} 个操作 · 绘制 {measurement.milliseconds} 毫秒
-      {measurement.contrast !== undefined && ` · 最低文字对比度 ${measurement.contrast.toFixed(2)}:1`}</small>}
+    {measurement && <small className="muted" role="status">{t('预览宽度')} {measurement.width} px · {measurement.controls} {t('个操作 · 绘制')} {measurement.milliseconds} {t('毫秒')}
+      {measurement.contrast !== undefined && t(' · 最低文字对比度 {0}:1', measurement.contrast.toFixed(2))}</small>}
     {[...new Set([...Object.values(checks).flat(), ...issues ?? []])].map(issue => <p className="status-warn" key={issue}>{issue}</p>)}
     <div className="actions">
-      <Button variant="outline" disabled={busy} onClick={() => setPreview(undefined)}>返回{edit.draft ? '编辑' : '项目'}</Button>
+      <Button variant="outline" disabled={busy} onClick={() => setPreview(undefined)}>{t('返回')}{edit.draft ? t('编辑') : t('项目')}</Button>
       {edit.draft && checks.视觉.length > 0 && <Button variant="outline" disabled={busy} onClick={() => {
         const repaired = { ...draft, views: draft.views.map(item => ({ ...item, blocks: item.blocks.map(repairLayout) })) };
         edit.change(repaired);
         return check(preview, repaired);
-      }}>修复布局并复检</Button>}
-      <Button variant="outline" disabled={busy} onClick={() => check(preview)}>重新检查</Button>
-      {edit.draft && <Button variant="outline" disabled={busy || conflict || !changes.length} onClick={() => save(false)}>保存草稿</Button>}
-      <Button disabled={busy || failures} onClick={() => save(true)}>应用修订</Button>
+      }}>{t('修复布局并复检')}</Button>}
+      <Button variant="outline" disabled={busy} onClick={() => check(preview)}>{t('重新检查')}</Button>
+      {edit.draft && <Button variant="outline" disabled={busy || conflict || !changes.length} onClick={() => save(false)}>{t('保存草稿')}</Button>}
+      <Button disabled={busy || failures} onClick={() => save(true)}>{t('应用修订')}</Button>
     </div>
     <div ref={ref}><ProjectRenderer project={draft} viewId={preview} extensions={extensions} /></div>
   </div>;
@@ -200,58 +201,58 @@ function Workspace({ id, project, head, page, revision, data, navigate, open, re
     <Editor data={data} edit={edit} initialPage={view?.id} initialBlock={selection?.componentId} close={closeEditor} preview={check} busy={busy} />
   </>;
   return <div className="project-stack">
-    <PageHeading title={project.name} description={`r${project.revision} · ${project.appliedRevision === project.revision ? '已应用' : '草稿'}`}
+    <PageHeading title={project.name} description={`r${project.revision} · ${project.appliedRevision === project.revision ? t('已应用') : t('草稿')}`}
       actions={<>
         <Button variant="outline" disabled={busy} onClick={() => task(async () => {
           setHistory(history ? undefined : await request<Project[]>(projectRoutes.history, identity));
-        })}><Icon name="history" />修订历史</Button>
+        })}><Icon name="history" />{t('修订历史')}</Button>
         {revision ? <>
-          <Button variant="outline" onClick={() => navigate({ view: 'projects', resourceId: id })}>返回当前版本</Button>
+          <Button variant="outline" onClick={() => navigate({ view: 'projects', resourceId: id })}>{t('返回当前版本')}</Button>
           <Button disabled={busy || !head} onClick={() => task(async () => {
             const restored = await request<Project>(projectRoutes.restore, { ...identity, revision, expectedRevision: head?.revision });
             open(restored, view?.id);
-          })}>恢复为新修订</Button>
+          })}>{t('恢复为新修订')}</Button>
         </> : <>
-          <Button variant="outline" disabled={busy} onClick={() => edit.start(project)}>编辑页面</Button>
-          {project.revision !== project.appliedRevision && view && <Button disabled={busy} onClick={() => check(view.id)}>检查并应用</Button>}
+          <Button variant="outline" disabled={busy} onClick={() => edit.start(project)}>{t('编辑页面')}</Button>
+          {project.revision !== project.appliedRevision && view && <Button disabled={busy} onClick={() => check(view.id)}>{t('检查并应用')}</Button>}
         </>}
       </>} />
     {notice}
     {history && <div className="compact-list">{history.map(item => <ResourceLink className="resource-row" key={item.revision}
       to={{ view: 'projects', resourceId: id, revision: item.revision }}>
-      <strong>r{item.revision}</strong><span>{item.name} · {item.views.length} 页</span><small>{formatDate(item.createdAt)}</small>
+      <strong>r{item.revision}</strong><span>{item.name} · {item.views.length} {t('页')}</span><small>{formatDate(item.createdAt)}</small>
     </ResourceLink>)}</div>}
-    <nav className="project-pages" aria-label="项目页面">{pageOptions(project.views).map(item => <ResourceLink key={item.value}
+    <nav className="project-pages" aria-label={t('项目页面')}>{pageOptions(project.views).map(item => <ResourceLink key={item.value}
       aria-current={item.value === view?.id ? 'page' : undefined} to={{ view: 'projects', resourceId: id, versionId: item.value, revision }}
       onClick={() => onSelect(undefined)}>{item.label}</ResourceLink>)}</nav>
     {analysis && <div className="project-finding">
       <p>{analysis.findings[0]?.summary}</p>
-      <small>{formatDate(analysis.createdAt)} · {Object.keys(analysis.bindings).length} 个输入版本</small>
+      <small>{formatDate(analysis.createdAt)} · {Object.keys(analysis.bindings).length} {t('个输入版本')}</small>
     </div>}
     {!revision && <div className="actions">
       {project.bindings.inventory && project.bindings.items && <Button size="sm" onClick={() => navigate({ view: 'lab', resourceId: project.id,
-        versionId: view?.blocks.find(block => block.restock)?.id })}><Icon name="chart-bar" />{view?.blocks.some(block => block.restock) ? '重开补货方案' : '模拟补货'}</Button>}
+        versionId: view?.blocks.find(block => block.restock)?.id })}><Icon name="chart-bar" />{view?.blocks.some(block => block.restock) ? t('重开补货方案') : t('模拟补货')}</Button>}
       {northstar && <>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => analyze('comparison', '只算到三月底呢？')}>比较退款截止日</Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => analyze('details', '查看四月一日至七日的退款明细')}>查看退款明细</Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => analyze('stores', '按门店核对退款和净额')}>按门店分组</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => analyze('comparison', t('只算到三月底呢？'))}>{t('比较退款截止日')}</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => analyze('details', t('查看四月一日至七日的退款明细'))}>{t('查看退款明细')}</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => analyze('stores', t('按门店核对退款和净额'))}>{t('按门店分组')}</Button>
       </>}
-      <Button size="sm" variant="ghost" onClick={() => ask(selection?.findingId ? '查看选中结果的计算依据' : project.description || '查看项目的分析结果')}>
-        {selection ? `追问${selection.label}` : '询问助手'}<Icon name="arrow-right" /></Button>
+      <Button size="sm" variant="ghost" onClick={() => ask(selection?.findingId ? t('查看选中结果的计算依据') : project.description || t('查看项目的分析结果'))}>
+        {selection ? t('追问{0}', selection.label) : t('询问助手')}<Icon name="arrow-right" /></Button>
     </div>}
     {!revision && analysis && <BranchToolbar key={analysis.id} project={project} analysis={analysis} busy={busy}
       branch={(source, policy, asOf) => analyze(source.kind, source.question, source, policy, asOf)} />}
     <ProjectRenderer {...bridge} project={project} viewId={view?.id} selectedId={selection?.componentId} onSelect={onSelect} extensions={extensions}
       tools={block => <LocalReference block={block} />} />
-    {analysis && <details className="project-trace"><summary>处理步骤与输入版本</summary>
+    {analysis && <details className="project-trace"><summary>{t('处理步骤与输入版本')}</summary>
       <ol>{analysis.trace.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol>
       <div className="actions">{Object.entries(analysis.bindings).map(([name, binding]) => <ResourceLink className="text-link" key={name}
         to={{ view: 'datasets', resourceId: binding.datasetId, versionId: binding.versionId }}>{name} · {binding.versionId.slice(0, 8)}</ResourceLink>)}</div>
     </details>}
     <div className="actions project-directory-links">
-      <ResourceLink className="text-link" to={{ view: 'automation', resourceId: id }}>设置自动化</ResourceLink>
-      <ResourceLink className="text-link" to={{ view: 'delivery', resourceId: id, versionId: view?.id }}>交付与嵌入</ResourceLink>
-      {northstar && <ResourceLink className="text-link" to={{ view: 'learn' }}>北辰零售调查任务</ResourceLink>}
+      <ResourceLink className="text-link" to={{ view: 'automation', resourceId: id }}>{t('设置自动化')}</ResourceLink>
+      <ResourceLink className="text-link" to={{ view: 'delivery', resourceId: id, versionId: view?.id }}>{t('交付与嵌入')}</ResourceLink>
+      {northstar && <ResourceLink className="text-link" to={{ view: 'learn' }}>{t('北辰零售调查任务')}</ResourceLink>}
     </div>
   </div>;
 }

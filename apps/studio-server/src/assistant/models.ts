@@ -23,35 +23,35 @@ function offlineResponse(messages: Message[]): ToolCall | TextContent {
   });
   const first = messages.findLast(message => message.role === 'user')?.content ?? '';
   const question = typeof first === 'string' ? first : first[0]?.type === 'text' ? first[0].text : '';
-  const store = question.match(/(?:筛选|只看|切到|查看)\s*门店\s*(\d+)/);
-  const date = question.match(/(?:筛选|只看|查看)\s*(?:4|四)\s*月\s*([1-7])\s*[日号]/);
+  const store = question.match(/(?:筛选|只看|切到|查看)\s*门店\s*(\d+)/) ?? question.match(/(?:summarize|show|filter) store (\d+)\b/i);
+  const date = question.match(/(?:筛选|只看|查看)\s*(?:4|四)\s*月\s*([1-7])\s*[日号]/) ?? question.match(/(?:summarize|show|filter) April ([1-7])\b/i);
   const filter = store ? { field: 'store_id', value: store[1] } : date ? { field: 'success_day', value: `2026-04-0${date[1]}` } : undefined;
   if (last?.role === 'toolResult') {
-    if (!last.isError && last.toolName === 'ui_filter' && filter && /汇总|合计|多少/.test(question)) return call('summarize_result', filter);
+    if (!last.isError && last.toolName === 'ui_filter' && filter && /汇总|合计|多少|summarize/i.test(question)) return call('summarize_result', filter);
     const output = textOf(last.content);
     return { type: 'text', text: last.isError ? `执行失败。${output}` : output };
   }
   const lab = Array.isArray(first) && first.some(block => block.type === 'text' && block.text.startsWith('\n<studio-page>') && block.text.includes('"viewId":"restock-lab"'));
-  if (lab && /补货|模型|预算|需求|试算|方案|预测/.test(question)) {
+  if (lab && /补货|模型|预算|需求|试算|方案|预测|order quantity|budget|demand|forecast/i.test(question)) {
     const numbers = question.replaceAll(',', '');
-    const budget = numbers.match(/预算\D{0,6}(\d+)\s*(万)?/);
-    const demand = numbers.match(/需求\s*(上升|增加|提高|增长|下降|下滑|减少|降低|[+-])?\s*(\d+)\s*[%％]/);
+    const budget = numbers.match(/预算\D{0,6}(\d+)\s*(万)?/) ?? numbers.match(/budget\D{0,8}(\d+)/i);
+    const demand = numbers.match(/需求\s*(上升|增加|提高|增长|下降|下滑|减少|降低|[+-])?\s*(\d+)\s*[%％]/) ?? numbers.match(/demand (rises|falls) by (\d+)%/i);
     const quantity = numbers.match(/补货\D{0,5}(\d+)\s*件/);
     const args: Record<string, number> = {};
     if (budget) args.budget = Number(budget[1]) * (budget[2] ? 10000 : 1);
-    if (demand) args.uplift = Number(demand[2]) * (/下降|下滑|减少|降低|-/.test(demand[1]) ? -1 : 1);
+    if (demand) args.uplift = Number(demand[2]) * (/下降|下滑|减少|降低|falls|-/i.test(demand[1]) ? -1 : 1);
     if (quantity) args.quantity = Number(quantity[1]);
     return call('ui_restock', args);
   }
-  if (/当前页面|有哪些图表|有哪些组件/.test(question)) return call('ui_read_view');
-  if (/清除筛选|取消筛选|重置筛选|清除联动/.test(question)) return call('ui_filter', { clear: true });
+  if (/当前页面|有哪些图表|有哪些组件|read current page/i.test(question)) return call('ui_read_view');
+  if (/清除筛选|取消筛选|重置筛选|清除联动|clear filters/i.test(question)) return call('ui_filter', { clear: true });
   if (filter) return call('ui_filter', filter);
   if (/汇总选中|汇总当前|汇总筛选/.test(question)) return call('summarize_result');
-  if (/打开计算依据|展开.*(?:依据|证据|SQL)/i.test(question)) return call('ui_evidence');
+  if (/打开计算依据|展开.*(?:依据|证据|SQL)|show calculation details/i.test(question)) return call('ui_evidence');
   const target = question.match(/^(?:打开页面|切换到|回到)\s*[「“]?([^」”]+?)[」”]?[。！!]*$/);
   if (target) return call('ui_open_view', { targetView: target[1] });
-  if (/复核项目|检查项目|检查发布/.test(question)) return call('project_check');
-  if (/自动化记录|自动化历史|自动化执行/.test(question)) return call('automation_history');
+  if (/复核项目|检查项目|检查发布|verify project/i.test(question)) return call('project_check');
+  if (/自动化记录|自动化历史|自动化执行|show automation history/i.test(question)) return call('automation_history');
   if (/^(?:请|帮我|请帮我|现在|立即|确认|直接)*发布(?:当前|这个|此)?(?:项目|页面|修订|版本)?[。！!\s]*$|^(?:please )?publish(?: this| the| current)?(?: project)?[.!\s]*$/i.test(question)) {
     return call('project_publish');
   }
@@ -60,21 +60,22 @@ function offlineResponse(messages: Message[]): ToolCall | TextContent {
   }
   const selected = Array.isArray(first) && first.some(block => block.type === 'text' &&
     block.text.startsWith('\n<studio-context>') && block.text.includes('"componentId":'));
-  if (selected && /按门店|门店分组/.test(question)) return call('project_edit');
-  if (/改成|改为|修改|调整.*布局|全宽|缩小|放大|改版|重生成|换成|替换|edit view/i.test(question)) return call('project_edit');
-  if (/查看选中结果的计算依据|查看项目的分析结果/.test(question)) return call('project_read');
+  if (selected && /按门店|门店分组|group by store/i.test(question)) return call('project_edit');
+  if (/改成|改为|修改|调整.*布局|全宽|缩小|放大|改版|重生成|换成|替换|edit view|make this component full width/i.test(question)) return call('project_edit');
+  if (/查看选中结果的计算依据|查看项目的分析结果|show project results|show how the selected result was calculated/i.test(question)) return call('project_read');
   if (/准备.*草稿|代做|learn_practice|帮我.*练习/i.test(question)) return call('learn_practice');
   if (/learn_feedback|章节反馈|点评.*练习/i.test(question)) return call('learn_feedback');
-  if (/本章|第\s*\d+\s*章|本课|学习进度|练习|课程|learn_status/i.test(question)) return call('learn_status');
-  if (/目录|数据集|有哪些数据|catalog_list/i.test(question)) return call('catalog_list');
+  if (/本章|第\s*\d+\s*章|本课|学习进度|练习|课程|learn_status|northstar chapter/i.test(question)) return call('learn_status');
+  if (/目录|数据集|有哪些数据|catalog_list|workspace catalog/i.test(question)) return call('catalog_list');
   if (/门店|分组|stores?/i.test(question)) return call('investigate', { kind: 'stores' });
-  if (/明细|订单|证据|逐笔|details?/i.test(question)) return call('investigate', { kind: 'details' });
-  if (/月底|月末|31\s*(日|号)|截止|截至|口径|对比|比较|差异|march 31|cutoff/i.test(question)) {
+  if (/明细|订单|证据|逐笔|details?|corresponding refunds/i.test(question)) return call('investigate', { kind: 'details' });
+  if (/月底|月末|31\s*(日|号)|截止|截至|口径|对比|比较|差异|march 31|end of march|cutoff/i.test(question)) {
     return call('investigate', { kind: 'comparison' });
   }
-  if (/销售|财务|退款|对账|净额|差额|三月|3月|北辰|northstar|reconcil|refund/i.test(question)) {
+  if (/销售|财务|退款|对账|净额|差额|三月|3月|北辰|northstar|reconcil|refund|sales|finance/i.test(question)) {
     return call('investigate', { kind: 'reconciliation' });
   }
+  if (!/[一-龥]/.test(question)) return { type: 'text', text: 'Try reconciling March sales, comparing refund cutoffs or grouping by store. Choose a configured model for other questions.' };
   return { type: 'text', text: '本地流程可以核对北辰三月销售、比较退款截止日、按门店分组或查看练习。其他问题请在会话中选择已配置的模型。' };
 }
 

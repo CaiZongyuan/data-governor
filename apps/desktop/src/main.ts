@@ -16,13 +16,17 @@ let studio: BrowserWindow | undefined;
 let studioOrigin: string | undefined;
 let connecting = false;
 
+function label(zh: string, en: string) {
+  return app.getLocale().startsWith('zh') ? zh : en;
+}
+
 function isStudioPage(address: URL, origin: string | undefined): boolean {
   return address.protocol === 'http:' && address.origin === origin && address.pathname === '/studio/' &&
     address.username === '' && address.password === '';
 }
 
 async function studioAddress(): Promise<URL> {
-  const { stdout } = await run(join(backend, 'node.exe'), [join(backend, 'launch.mjs')], {
+  const { stdout } = await run(join(backend, process.platform === 'win32' ? 'node.exe' : 'node'), [join(backend, 'launch.mjs')], {
     cwd: backend,
     env: { ...process.env, DG_HOME: home, NODE_OPTIONS: undefined, NODE_PATH: undefined },
     timeout: 20_000,
@@ -65,9 +69,9 @@ async function connect(workspace?: string): Promise<void> {
   } catch {
     if (window.isDestroyed()) return;
     const { response } = await dialog.showMessageBox(window, {
-      type: 'error', title, message: '无法连接本地 Studio',
-      detail: '请确认 Daemon 与此 Desktop 版本兼容，且 Daemon 可以提供 Studio 页面。',
-      buttons: ['重试', '关闭 Studio'], defaultId: 0, cancelId: 1,
+      type: 'error', title, message: label('无法连接本地 Studio', 'Cannot connect to local Studio'),
+      detail: label('请确认 Daemon 与此 Desktop 版本兼容，且 Daemon 可以提供 Studio 页面。', 'Check that the daemon is compatible with Desktop and can serve Studio.'),
+      buttons: [label('重试', 'Retry'), label('关闭 Studio', 'Close Studio')], defaultId: 0, cancelId: 1,
     });
     if (response === 0) {
       connecting = false;
@@ -83,7 +87,7 @@ async function connect(workspace?: string): Promise<void> {
 async function openWorkspace(): Promise<void> {
   if (!studio || connecting) return;
   const { filePaths } = await dialog.showOpenDialog(studio, {
-    title: '打开工作区', properties: ['openDirectory'],
+    title: label('打开工作区', 'Open workspace'), properties: ['openDirectory'],
   });
   if (filePaths[0] !== undefined) await connect(filePaths[0]);
 }
@@ -91,9 +95,9 @@ async function openWorkspace(): Promise<void> {
 async function quit(): Promise<void> {
   if (!studio) return;
   const { response } = await dialog.showMessageBox(studio, {
-    type: 'question', title, message: '退出 Studio？',
-    detail: '本地 Daemon 将保持运行，已授权的任务可以继续执行。',
-    buttons: ['继续使用 Studio', '退出 Studio 并保留 Daemon'], defaultId: 0, cancelId: 0,
+    type: 'question', title, message: label('退出 Studio？', 'Quit Studio?'),
+    detail: label('本地 Daemon 将保持运行，已授权的任务可以继续执行。', 'The local daemon will continue running authorized tasks.'),
+    buttons: [label('继续使用 Studio', 'Keep using Studio'), label('退出 Studio 并保留 Daemon', 'Quit Studio and keep daemon running')], defaultId: 0, cancelId: 0,
   });
   if (response === 1) app.quit();
 }
@@ -123,13 +127,13 @@ async function openStudio(): Promise<void> {
   studio.on('closed', () => { studio = undefined; });
 
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: '文件', submenu: [
-      { label: '打开工作区…', accelerator: 'Ctrl+O', click: () => void openWorkspace() },
-      { label: '重新连接 Studio', accelerator: 'Ctrl+R', click: () => void connect() },
+    { label: label('文件', 'File'), submenu: [
+      { label: label('打开工作区…', 'Open workspace…'), accelerator: 'CmdOrCtrl+O', click: () => void openWorkspace() },
+      { label: label('重新连接 Studio', 'Reconnect Studio'), accelerator: 'CmdOrCtrl+R', click: () => void connect() },
       { type: 'separator' },
-      { label: '退出 Studio', accelerator: 'Ctrl+Q', click: () => void quit() },
+      { label: label('退出 Studio', 'Quit Studio'), accelerator: 'CmdOrCtrl+Q', click: () => void quit() },
     ] },
-    { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+    { label: label('编辑', 'Edit'), submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' },
       { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
   ]));
 
@@ -150,7 +154,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => app.quit());
   void app.whenReady().then(openStudio).catch(() => {
-    dialog.showErrorBox(title, '无法启动 Studio。');
+    dialog.showErrorBox(title, label('无法启动 Studio。', 'Cannot start Studio.'));
     app.quit();
   });
 }

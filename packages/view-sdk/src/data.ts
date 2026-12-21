@@ -1,3 +1,4 @@
+import { locale, t } from '@data-governor/ui/locale';
 import type { Finding, ViewBlock } from '@data-governor/protocol/project';
 
 export type Rows = Finding['result']['rows'];
@@ -11,17 +12,17 @@ export interface BlockProps {
 }
 
 const fieldNames: Record<string, string> = {
-  sales: '销售上报', duplicates: '重复上报', tests: '测试订单', cancelled: '未付取消', refunds: '成功退款', net: '净销售额',
-  orders: '订单数', events: '退款笔数', cutoff: '截止日', difference: '净额差异', order_id: '订单号', refund_id: '退款单号',
-  store_id: '门店', channel: '渠道', amount: '金额', success_at: '退款成功时间', success_day: '退款日期', row_count: '记录数', records: '记录数',
+  sales: t('销售上报'), duplicates: t('重复上报'), tests: t('测试订单'), cancelled: t('未付取消'), refunds: t('成功退款'), net: t('净销售额'),
+  orders: t('订单数'), events: t('退款笔数'), cutoff: t('截止日'), difference: t('净额差异'), order_id: t('订单号'), refund_id: t('退款单号'),
+  store_id: t('门店'), channel: t('渠道'), amount: t('金额'), success_at: t('退款成功时间'), success_day: t('退款日期'), row_count: t('记录数'), records: t('记录数'),
 };
 export function fieldName(name: string) {
   return Object.hasOwn(fieldNames, name) ? fieldNames[name] : name;
 }
 
 const amounts = new Set(['sales', 'duplicates', 'tests', 'cancelled', 'refunds', 'net', 'amount', 'difference']);
-const currency = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const percentage = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
+const currency = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const percentage = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 });
 
 export function numeric(value: unknown) {
   if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return NaN;
@@ -31,9 +32,9 @@ export function numeric(value: unknown) {
 export function formatValue(value: unknown, unit?: ViewBlock['unit']) {
   if (value == null || value === '') return '—';
   if (unit && Number.isFinite(numeric(value))) {
-    if (unit === 'cents') return `${currency.format(Number(value) / 100)} 元`;
+    if (unit === 'cents') return t('{0} 元', currency.format(Number(value) / 100));
     if (unit === 'percent') return percentage.format(Number(value));
-    return Number(value).toLocaleString('zh-CN');
+    return Number(value).toLocaleString(locale);
   }
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }

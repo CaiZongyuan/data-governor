@@ -1,3 +1,4 @@
+import { t } from '@data-governor/ui/locale';
 import * as React from "react"
 import * as DialogPrimitive from "@ui-sdk/react/dialog"
 import { cn } from "@/lib/utils"
@@ -72,7 +73,7 @@ function DialogContent({
             }
           >
             <Icon name="x" />
-            <span className="sr-only">关闭</span>
+            <span className="sr-only">{t('关闭')}</span>
           </DialogPrimitive.DialogClose>
         )}
       </DialogPrimitive.DialogContent>
@@ -110,7 +111,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.DialogClose render={<Button variant="outline" />}>
-          关闭
+          {t('关闭')}
         </DialogPrimitive.DialogClose>
       )}
     </div>

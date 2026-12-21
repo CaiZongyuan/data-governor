@@ -1,3 +1,4 @@
+import { locale, t } from '@data-governor/ui/locale';
 import type { ReactNode } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -48,9 +49,9 @@ export function DataTable({ columns, rows, rowKeys }: { columns: ReactNode[]; ro
   </Table>;
 }
 
-export function Busy({ children = '正在加载…' }: { children?: ReactNode }) {
+export function Busy({ children = t('正在加载…') }: { children?: ReactNode }) {
   return <p role="status" className="loading"><Icon name="rotate-ccw" />{children}</p>;
 }
 
-export const formatNumber = (value: number) => value.toLocaleString('zh-CN');
-export const formatDate = (value: string) => new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+export const formatNumber = (value: number) => value.toLocaleString(locale);
+export const formatDate = (value: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
