@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -12,7 +12,7 @@ const run = promisify(execFile);
 const cli = fileURLToPath(new URL('../packages/cli/src/cli.ts', import.meta.url));
 
 test('Studio discovers workspaces from another Daemon and preserves history after restart', { timeout: 60_000 }, async () => {
-  const temp = resolve(tmpdir());
+  const temp = await realpath(tmpdir());
   const root = await mkdtemp(join(temp, 'data-governor-workspace-history-'));
   const parent = join(root, 'projects');
   const archived = join(parent, '2024', 'demo');

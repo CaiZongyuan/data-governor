@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -24,7 +24,7 @@ async function createFixture(path: string): Promise<void> {
 }
 
 test('CLI imports and queries an immutable Parquet version across a Daemon restart', { timeout: 60_000 }, async () => {
-  const temp = resolve(tmpdir());
+  const temp = await realpath(tmpdir());
   const root = await mkdtemp(join(temp, 'data-governor-cli-'));
   const scratch = { ...process.env, DG_HOME: join(root, 'daemon') };
   const call = async (...args: string[]) => {

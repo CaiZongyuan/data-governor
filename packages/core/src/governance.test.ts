@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, link, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, link, mkdtemp, realpath, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -23,7 +23,7 @@ const compute = {
 } satisfies CatalogCompute;
 
 async function fixture(t: TestContext, overrides: CatalogCompute = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'data-governor-governance-'));
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'data-governor-governance-'));
   const workspace = join(root, 'workspace');
   const source = join(root, 'source.parquet');
   const staging = join(workspace, '.opendata', 'staging', 'imports');

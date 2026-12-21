@@ -108,8 +108,9 @@ test('a parked view operation survives restart and only a matching browser recei
   assert.equal((await chat.action('ui_result', receipt)).status, 409);
   assert.deepEqual(calls, [{ name: 'summarize_result', args: { id: 'northstar', expectedRevision: 4, viewId: 'refunds',
     componentId: undefined, filters: [{ field: 'success_day', value: '2026-04-02' }] } }]);
-  await chat.action('message', { ...message, requestId: crypto.randomUUID() });
+  await chat.action('message', { ...message, question: 'Summarize April 2 only', requestId: crypto.randomUUID() });
   const next = await sleeping();
+  assert.equal(next.name, 'ui_filter');
   const rejected = (next.details as { command: { requestId: string } }).command;
   await chat.action('ui_result', { ...receipt, taskId: next.id, requestId: rejected.requestId, ok: false, message: '无匹配筛选' });
   assert.match((await chat.wait()).messages.at(-1)!.text, /无匹配筛选/);

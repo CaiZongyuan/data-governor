@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { marker, windows } from './platform.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -62,7 +62,7 @@ if (windows) for (const filename of ['supervisor.py', 'windows_job.py']) {
 }
 const systemRoot = process.env.SystemRoot;
 if (windows) assert.ok(systemRoot);
-const temp = resolve(tmpdir());
+const temp = await realpath(tmpdir());
 const home = await mkdtemp(join(temp, 'data-governor-desktop-'));
 process.env.DG_HOME = home;
 delete process.env.DG_AGENT_TOKEN;

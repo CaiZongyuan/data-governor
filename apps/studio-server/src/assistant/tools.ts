@@ -167,7 +167,7 @@ export function studioTools(options: AssistantOptions, workspacePath: string, pr
       if (!page || page.projectId !== projectId) throw new Error('请打开项目中的分析页面。');
       if ((field === undefined) !== (value === undefined)) throw new Error('请同时提供筛选字段和值。');
       const filters = field ? [{ field, value }] : selection?.filters ?? [];
-      const args = { id: projectId, expectedRevision: page.revision, viewId: page.viewId, componentId: selection?.componentId, filters, english: !/[一-龥]/.test(question) };
+      const args = { id: projectId, expectedRevision: page.revision, viewId: page.viewId, componentId: selection?.componentId, filters, ...(!/[一-龥]/.test(question) && { english: true }) };
       return output(z.string().parse(await call('summarize_result', args, context)));
     },
   });

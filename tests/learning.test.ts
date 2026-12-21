@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -17,7 +17,7 @@ const run = promisify(execFile);
 const cli = fileURLToPath(new URL('../packages/cli/src/cli.ts', import.meta.url));
 
 test('Northstar completes twenty chapters through Studio with durable checkpoints and scoped Agent assistance', { timeout: 180_000 }, async () => {
-  const temp = resolve(tmpdir());
+  const temp = await realpath(tmpdir());
   const root = await mkdtemp(join(temp, 'data-governor-learning-'));
   const ordinary = join(root, 'ordinary');
   async function command(...args: string[]) {

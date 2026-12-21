@@ -120,6 +120,9 @@ try {
   await cp(dirname(opendal), join(backend, 'node_modules', 'opendal'), { recursive: true });
   await cp(dirname(s3Binding), join(backend, 'node_modules', s3Package), { recursive: true });
   if (mac) execFileSync('codesign', ['--force', '--deep', '--sign', '-', appBundle]);
+  execFileSync(join(backend, nodeBinary), ['-e', "require('@duckdb/node-api'); require('opendal'); require('esbuild').transformSync('1')"], {
+    cwd: backend, windowsHide: true,
+  });
 
   if (windows) await writeFile(join(output, 'Start Data Governor Preview.cmd'), [
     '@echo off', 'setlocal', 'set "DG_HOME=%LOCALAPPDATA%\\DataGovernor-Preview"',

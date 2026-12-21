@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -88,7 +88,7 @@ async function createFixture(root: string, workspacePath: string, otherPath: str
 }
 
 test('stdio MCP uses the running Daemon and preserves fixed references and Workspace permissions', { timeout: 90_000 }, async context => {
-  const temp = resolve(tmpdir());
+  const temp = await realpath(tmpdir());
   const root = await mkdtemp(join(temp, 'data-governor-mcp-'));
   const workspacePath = join(root, 'granted workspace');
   const otherPath = join(root, 'other workspace');

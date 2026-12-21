@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -44,7 +44,7 @@ test('connectors lose access after revocation and cannot return unobserved versi
 });
 
 test('a host installs a versioned industry template, recomputes on local Parquet and reopens evidence without extensions', { timeout: 60_000 }, async context => {
-  const temp = resolve(tmpdir());
+  const temp = await realpath(tmpdir());
   const root = await mkdtemp(join(temp, 'dg-extension-'));
   const directory = join(root, 'retail');
   const source = join(root, 'producer');
