@@ -31,7 +31,8 @@ async function prepareRuntimeDirectory(directory: string): Promise<void> {
     const powershell = join(process.env.SystemRoot || 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
     await promisify(execFile)(powershell, ['-NoProfile', '-NonInteractive', '-Command', createPrivateWindowsDirectory], {
       env: { ...process.env, DG_RUNTIME_DIRECTORY: directory },
-      timeout: 5_000,
+      // Allow a cold PowerShell start on Windows within the client's 15 s startup budget.
+      timeout: 10_000,
       windowsHide: true,
     });
   } else {
