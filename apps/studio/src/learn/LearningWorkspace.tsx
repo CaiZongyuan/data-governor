@@ -1,4 +1,4 @@
-import { t } from '@data-governor/ui/locale';
+import { locale, t } from '@data-governor/ui/locale';
 import { useEffect, useRef, useState } from 'react';
 import { learnRoutes, type LearningAction, type LearningCreate, type LearningState } from '@data-governor/protocol/learn';
 import { lessons } from '@data-governor/protocol/lessons';
@@ -74,7 +74,7 @@ export function LearningStart({ enter, replay, openProject, openLab }: {
       <Button disabled={busy} onClick={() => start(true, true)}>{t('模拟补货')} <Icon name="arrow-right" /></Button>
     </section>}
     <section className="learn-start" aria-label={t('北辰零售调查模板')}>
-    <div><h2>{t('北辰零售 · 3 月销售对账')}</h2><p>{t('销售和财务的月报为什么相差')} {scale === 'standard' ? t('124 万元') : t('这么多')}？</p></div>
+    <div><h2>{t('北辰零售 · 3 月销售对账')}</h2><p>{t('销售和财务的月报为什么相差')} {scale === 'standard' ? t('124 万元') : t('这么多')}{locale === 'en' ? '?' : '？'}</p></div>
     <div className="actions">
       <select aria-label={t('练习规模')} disabled={busy} value={scale} onChange={event => {
         setScale(event.target.value as LearningCreate['scale']);
@@ -102,7 +102,7 @@ async function northstar(state: LearningState) {
   const { workspacePath, datasets } = state;
   const projects = await request<Project[]>(projectRoutes.list, { workspacePath });
   return projects.find(item => usesLessonData(item, state)) ??
-    await request<Project>(projectRoutes.create, { workspacePath, name: t('北辰零售'), template: 'northstar', bindings: datasets });
+    await request<Project>(projectRoutes.create, { workspacePath, locale, name: t('北辰零售'), template: 'northstar', bindings: datasets });
 }
 
 export function LearningWorkspace({ data, refresh, enter, ask, update, projects, openProject }: {

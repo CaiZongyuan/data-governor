@@ -1,4 +1,4 @@
-import { t } from '@data-governor/ui/locale';
+import { locale, t } from '@data-governor/ui/locale';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DatasetVersion } from '@data-governor/protocol';
 import { projectRoutes, type Project } from '@data-governor/protocol/project';
@@ -69,7 +69,7 @@ export function ProjectDirectory({ projects, data, latest, open, home, ask, onIm
     try {
       const withData = kind === 'data' || kind === 'question' && version;
       const project = await request<Project>(projectRoutes.create, {
-        workspacePath, name: kind === 'northstar' ? name.trim() || t('北辰零售') : name.trim(),
+        workspacePath, locale, name: kind === 'northstar' ? name.trim() || t('北辰零售') : name.trim(),
         template: kind === 'question' ? withData ? 'data' : 'blank' : kind,
         description: kind === 'question' ? question.trim() : undefined,
         bindings: withData && version ? { data: { datasetId: version.datasetId, versionId: version.id } } : undefined,

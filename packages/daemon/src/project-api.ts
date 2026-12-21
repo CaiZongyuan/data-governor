@@ -49,7 +49,11 @@ export async function summarizeResult(catalog: Catalog, path: string, args: unkn
     rows = rows.filter(row => row[index] != null && (day ? String(row[index]).slice(0, 10) === value : String(row[index]) === value));
   }
   const labels = new Map([['store_id', '门店'], ['success_day', '退款日期'], ['order_id', '订单号'], ['cutoff', '截止日'], ['channel', '渠道']]);
-  if (english) labels.clear();
+  if (english) {
+    labels.clear();
+    labels.set('success_day', 'Refund date');
+    labels.set('store_id', 'Store');
+  }
   const scope = filters.map(item => `${labels.get(item.field) ?? item.field} ${item.value}`).join('、');
   const label = `${finding.title} · r${project.revision}${scope ? ` · ${scope}` : ''}`;
   if (!rows.length) return label + (english ? ' · No matching rows.' : ' 没有匹配的记录。');
@@ -68,7 +72,7 @@ export async function summarizeResult(catalog: Catalog, path: string, args: unkn
     if (!Number.isSafeInteger(cents)) continue;
     const amount = (cents / 100).toLocaleString(english ? 'en' : 'zh-CN', { minimumFractionDigits: 2 });
     const net = field === 'net';
-    facts.push(english ? (net ? 'Net ¥' : 'Refunds ¥') + amount : (net ? '净额 ' : '退款 ') + amount + ' 元');
+    facts.push(english ? (net ? 'Net ¥' : 'Total ¥') + amount : (net ? '净额 ' : '退款 ') + amount + ' 元');
   }
   if (analysis.kind === 'reconciliation' || analysis.kind === 'comparison') return `${label}\n\n${finding.summary}`;
   if (!fields.length && rows.length === 1) {

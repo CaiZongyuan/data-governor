@@ -20,7 +20,7 @@
 
 Data Governor keeps a report’s data versions, calculations and supporting evidence in one local Workspace. Investigate a discrepancy in Studio, reopen the same project revision from the CLI or SDK, and give another team the data and checks to reproduce your result.
 
-[![Studio displays the Northstar Retail refund trend, the April 2 transactions and the assistant’s filter and calculation records](docs/images/northstar-refunds.png)](docs/images/northstar-refunds.png)
+[![Studio displays the Northstar Retail refund trend, the April 2 transactions and the assistant’s filter and calculation records](docs/images/northstar-refunds-en.png)](docs/images/northstar-refunds-en.png)
 
 <p align="center"><em>Northstar Retail · The assistant filters 788 refunds down to the 244 processed on April 2, totaling ¥9,160.</em></p>
 
@@ -39,17 +39,17 @@ pnpm studio
 
 Open the one-time URL printed by the terminal. It signs you in as the local operator. After a Daemon restart, run `pnpm dev studio open` for a fresh link. [Studio guide](docs/guides/studio.md) · [Windows Desktop](docs/windows-desktop.md)
 
-Studio follows the browser language. Use **English** or **简体中文** in the header to switch. Save your work first, as switching reloads the page. The Northstar course, saved project content and most detailed guides use Chinese.
+Studio follows your browser language. To follow this example in English, select **English** in the header before opening the sample project. Switching languages reloads Studio. Existing projects keep their saved text. The lessons and most linked guides are in Chinese.
 
 Run `pnpm desktop` to build and open Electron on the current platform. The Python executor and DuckLake integration require Windows x64. The examples below use PowerShell. On macOS and Linux, use `pnpm dev --help` for CLI options.
 
 ### Reconcile March sales
 
-Northstar Retail reports ¥12.80 million in sales, but Finance reports ¥11.56 million in net sales. The built-in **北辰 · 本地流程** assistant uses local tools and synthetic data. You can complete the investigation offline without a model key.
+Why does Northstar Retail’s March sales report show ¥12.80 million when Finance reports ¥11.56 million in net sales? Use **Northstar · Local workflow** to investigate offline with synthetic orders and refunds. No model key is required.
 
 1. Choose **Standard · 100,000 orders** and **Open reconciliation**. Check how duplicate reports, test orders, unpaid cancellations and refunds account for the ¥1.24 million gap.
 2. Select **Compare refund cutoffs**. Counting refunds through April 7 instead of March 31 reduces net sales by **¥36,240**.
-3. Open **View refunds**. In the assistant, send `Summarize April 2 only` to reproduce the screenshot. Expand **Steps and input versions** to inspect the calculation and its inputs.
+3. Open **View refunds**. In the assistant, send `Summarize April 2 only`. The chart and table should show **244 refunds totaling ¥9,160**. Expand **Steps and input versions** to inspect the calculation and its inputs.
 
 To keep the comparison, select **Check and apply**, review the preview and choose **Apply revision**. The project history lets you revisit the calculation with the same inputs. [Project walkthrough](docs/guides/projects.md) · [20 Northstar lessons](docs/guides/northstar.md) · [Model configuration](docs/guides/studio.md)
 
@@ -78,8 +78,8 @@ If you started with the CLI, run `pnpm studio` once to build Studio. Run `pnpm d
 
 | Producer · Approve a version | Recipient · Recheck the result |
 | --- | --- |
-| [![Studio shows the candidate output and quality report before approval](apps/docs/public/studio/run.webp)](apps/docs/public/studio/run.webp) | [![Studio shows the imported Asset and verification results](apps/docs/public/studio/asset.webp)](apps/docs/public/studio/asset.webp) |
-| Authorize the Pipeline, review the two candidate rows and check that the non-null rule passed. Approve the result to commit v2. Export the saved Query on v2 as an Asset. | Import the approved Asset and rerun its Query and quality rules. The labels should be `a` and `c`, in that order. |
+| [![Studio shows the candidate output and quality report before approval](docs/images/run-en.png)](docs/images/run-en.png) | [![Studio shows the imported Asset and verification results](docs/images/asset-en.png)](docs/images/asset-en.png) |
+| In **Runs**, select **Review candidate**. Check that both rows passed the `label-present` rule, then approve v2. Save a query on v2 and export it as an Asset. | Import the Asset in a second workspace. Select **Rerun query and checks**. Look for **Matches original report** and the labels `a` and `c`, in that order. |
 
 | Task | Guide |
 | --- | --- |

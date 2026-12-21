@@ -91,10 +91,13 @@ export const projectSchema = projectDefinitionSchema.extend({
 });
 export const projectWorkspace = z.strictObject({ workspacePath: workspaceInputSchema.shape.path });
 export const projectIdentity = projectWorkspace.extend({ id: z.uuid() });
+const locale = z.enum(['zh-CN', 'en']).optional();
 export const createProjectSchema = projectWorkspace.extend({
+  locale,
   name: title, description: z.string().max(4000).optional(), template: z.enum(['northstar','blank','data']).optional(), bindings: bindings.optional(),
 });
 export const analyzeSchema = projectIdentity.extend({
+  locale,
   expectedRevision: version, question: analysisSchema.shape.question, kind: analysisKind,
   metricId: key.optional(), policy: policy.optional(), asOf: date.optional(), parentId: key.optional(), binding: key.optional(),
 });

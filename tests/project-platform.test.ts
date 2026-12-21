@@ -288,6 +288,17 @@ test('publication verifies individual adjustments and the exact refund cutoff on
   const project = await createProject(catalog, { workspacePath, template: 'northstar', name: 'March' });
   const { id, revision: expectedRevision } = project;
   const original = project.analyses[0];
+  assert.equal(original.findings[0].title, '三月销售对账');
+  const english = await createProject(catalog, {
+    workspacePath, template: 'northstar', name: 'Northstar Retail', locale: 'en', bindings: project.bindings,
+  });
+  assert.equal(english.views[0].title, 'March sales');
+  assert.match(english.analyses[0].findings[0].summary!, /¥1,240,000/);
+  const refunds = await investigate(catalog, english, {
+    workspacePath, id: english.id, expectedRevision: english.revision, kind: 'details', locale: 'en', question: 'View refunds',
+  });
+  assert.equal(refunds.findings[0].title, 'Cross-month refunds');
+  assert.match(refunds.findings[0].summary!, /788 refunds were processed for 781 March orders/);
   const row = original.findings[0].result.rows[0];
   assert.deepEqual(row.map(Number), [1280000000, 24000000, 16000000, 34000000, 50000000, 1156000000]);
   const comparison = await investigate(catalog, project, {

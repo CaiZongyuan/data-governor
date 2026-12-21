@@ -57,7 +57,7 @@ function ReviewDetails({ details }: { details: unknown }) {
 }
 
 function suggestions(retail: boolean, selection?: Selection | null, view?: ProjectView) {
-  if (view?.title === '跨月退款明细') return [t('只看4月2日并汇总'), t('清除筛选'), t('展开计算依据')];
+  if (view?.title === '跨月退款明细' || view?.title === 'Cross-month refunds') return [t('只看4月2日并汇总'), t('清除筛选'), t('展开计算依据')];
   if (view?.blocks.some(item => item.dimension === 'store_id')) return [t('只看门店2并汇总'), t('清除筛选'), t('展开计算依据')];
   if (retail && selection?.componentId) return [t('只算到三月底呢？'), t('查看对应的退款明细'), t('按门店分组')];
   if (retail) return [t('销售说三月卖了 1,280 万，财务为什么只有 1,156 万？'), t('查看工作区数据目录')];
@@ -280,10 +280,10 @@ function Conversation({ workspacePath, projectId, project, view, controller, cle
             onChange={event => { const selected = Array.from(event.target.files ?? []); setFiles(items => [...items, ...selected]); event.target.value = ''; }} />
           <Button variant="ghost" size="icon-sm" aria-label={t('添加附件')} title={t('添加附件')} disabled={locked || files.length >= 4}
             onClick={() => upload.current?.click()}><Icon name="folder-open" /></Button>
-          <select aria-label={t('选择模型')} disabled={locked} value={model?.id ?? ''} title={model?.name}
+          <select aria-label={t('选择模型')} disabled={locked} value={model?.id ?? ''} title={model?.id === 'studio/northstar' ? t('北辰 · 本地流程') : model?.name}
             onChange={event => void run(() => action('configure', { model: event.target.value }))}>
             {!model && <option value="">{t('请选择模型')}</option>}
-            {chat.models.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            {chat.models.map(item => <option key={item.id} value={item.id}>{item.id === 'studio/northstar' ? t('北辰 · 本地流程') : item.name}</option>)}
           </select>
           <ContextMeter snapshot={snapshot} open={() => setInspector(true)} />
           {snapshot?.busy ? <Button variant="outline" size="sm" disabled={working} onClick={() => void run(() => action('cancel'))}>{t('停止')}</Button> :

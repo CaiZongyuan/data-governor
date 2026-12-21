@@ -42,6 +42,7 @@ function tick(value: number, unit?: ViewBlock['unit']) {
   const number = unit === 'cents' ? value / 100 : unit === 'percent' ? value * 100 : value;
   const magnitude = Math.abs(number);
   if (unit === 'percent') return `${Number(number.toPrecision(5))}%`;
+  if (locale === 'en' && magnitude >= 10000) return number.toLocaleString(locale, { notation: 'compact', maximumSignificantDigits: 4 });
   if (magnitude >= 100000000) return t('{0}亿', Number((number / 100000000).toPrecision(5)));
   if (magnitude >= 10000) return t('{0}万', Number((number / 10000).toPrecision(5)));
   return Number(number.toPrecision(5)).toLocaleString(locale, { maximumFractionDigits: 6 });

@@ -1,4 +1,4 @@
-import { t } from '@data-governor/ui/locale';
+import { locale, t } from '@data-governor/ui/locale';
 import { useEffect, useState } from 'react';
 import { projectRoutes, type Analysis, type AnalyzeInput, type Project } from '@data-governor/protocol/project';
 import type { WorkspaceContents } from '@data-governor/protocol/studio';
@@ -155,7 +155,7 @@ function Workspace({ id, project, head, page, revision, data, navigate, open, re
   function analyze(kind: AnalyzeInput['kind'], question: string, source = analysis, policy: AnalyzeInput['policy'] = 'fixed', asOf?: string) {
     return task(async () => {
       const result = await request<Project>(projectRoutes.analyze, {
-        ...identity, expectedRevision: project.revision, kind, question,
+        ...identity, expectedRevision: project.revision, kind, question, locale,
         parentId: source?.id, policy, asOf,
         metricId: kind === 'metric' ? source?.findings[0]?.metric?.id : undefined,
         binding: kind === 'profile' ? source?.findings[0]?.binding : undefined,

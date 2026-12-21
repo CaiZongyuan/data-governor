@@ -51,7 +51,7 @@ export function EvidenceTable({ block, finding, rows, select }: BlockProps) {
       </table>
     </div>
     {(rows.length > 15 || hasMore) && <div className="dg-pager">
-      <span>{start + 1} {t('至')} {end}，{hasMore ? t('已载入') : t('共')} {rows.length} {t('行')}</span>
+      <span>{start + 1} {t('至')} {end}{locale === 'en' ? ', ' : '，'}{hasMore ? t('已载入') : t('共')} {rows.length} {t('行')}</span>
       <Button aria-label={t('{0}上一页', block.title)} disabled={!start} onClick={() => setOffset(start - 15)}><Icon name="chevron-left" /></Button>
       <Button aria-label={t('{0}下一页', block.title)} disabled={end >= rows.length} onClick={() => setOffset(end)}><Icon name="chevron-right" /></Button>
     </div>}

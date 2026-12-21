@@ -1,4 +1,4 @@
-import { t } from '@data-governor/ui/locale';
+import { locale, t } from '@data-governor/ui/locale';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { isChart, type Project, type ProjectView, type ViewBlock } from '@data-governor/protocol/project';
 import { componentCatalog, type Selection, type ViewCommand } from '@data-governor/view-sdk';
@@ -90,7 +90,7 @@ export function useProjectCommands(controller: PageController, project: Project,
           setPending(current => current?.command.id === command.requestId ? undefined : current);
           if (!reply.ok) return resolve(reply);
           const rows = reply.rows === undefined ? '' : t('，共 {0} 行', reply.rows);
-          if (command.operation === 'ui_filter') return resolve({ ok: true, message: `${command.clear ? t('已清除联动筛选') : t('已更新联动筛选')}${rows}。` });
+          if (command.operation === 'ui_filter') return resolve({ ok: true, message: `${command.clear ? t('已清除联动筛选') : t('已更新联动筛选')}${rows}${locale === 'en' ? '.' : '。'}` });
           if (command.operation === 'ui_evidence') return resolve({ ok: true, message: t('已展开「{0}」的计算依据。', targetTitle) });
           resolve({ ok: true, message: command.component ? reply.message : t('已打开「{0}」。', targetTitle) });
         }
