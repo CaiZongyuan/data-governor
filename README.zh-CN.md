@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">Data Governor</h1>
 <p align="center">
-  <a href="https://github.com/CaiZongyuan/data-governor/actions/workflows/ci.yml"><img alt="Native checks" src="https://github.com/CaiZongyuan/data-governor/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/CaiZongyuan/data-governor/actions/workflows/ci.yml"><img alt="Native checks" src="https://github.com/CaiZongyuan/data-governor/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2563eb"></a>
 </p>
 <p align="center"><strong>与 AI 助手一起在本地分析和治理数据</strong></p>
@@ -26,9 +26,11 @@ Data Governor 把一份报表用到的数据版本、计算过程和证据保存
 
 ## 快速开始
 
-在 **Windows x64、Linux x64（glibc）或 macOS（Apple 芯片或 Intel）** 上安装 [Node.js 24.18.0](.node-version) 和 [pnpm 11.22.0](package.json)，在仓库根目录运行以下命令。
+在 **Windows x64、Linux x64（glibc）或 macOS（Apple 芯片或 Intel）** 上安装 [Node.js 24.18.0](.node-version) 和 [pnpm 11.22.0](package.json)。如果已在仓库根目录，直接从 `pnpm install` 开始。
 
 ```sh
+git clone --branch main https://github.com/CaiZongyuan/data-governor.git
+cd data-governor
 pnpm install --frozen-lockfile
 pnpm studio
 ```
@@ -106,7 +108,7 @@ Studio、桌面版和 CLI 共用本地 Daemon。它协调工作区写入，在 S
 
 | 模块职责 | 代码与文档 |
 | --- | --- |
-| 浏览器界面、助手服务与 Windows 桌面端 | [studio](apps/studio) · [studio-server](apps/studio-server) · [desktop](apps/desktop) |
+| 浏览器界面、助手服务与跨平台桌面端 | [studio](apps/studio) · [studio-server](apps/studio-server) · [desktop](apps/desktop) |
 | 工作区操作、访问控制与共用数据结构 | [core](packages/core) · [daemon](packages/daemon) · [protocol](packages/protocol) |
 | 查询执行、存储与资产交付 | [compute](packages/compute) · [storage](packages/storage) · [asset](packages/asset) |
 | 命令行、SDK 与 Agent 集成 | [cli](packages/cli) · [client](packages/client) · [mcp](packages/mcp) · [pi](packages/pi) |

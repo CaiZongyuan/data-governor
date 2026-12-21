@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">Data Governor</h1>
 <p align="center">
-  <a href="https://github.com/CaiZongyuan/data-governor/actions/workflows/ci.yml"><img alt="Native checks" src="https://github.com/CaiZongyuan/data-governor/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/CaiZongyuan/data-governor/actions/workflows/ci.yml"><img alt="Native checks" src="https://github.com/CaiZongyuan/data-governor/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2563eb"></a>
 </p>
 <p align="center"><strong>Local data analysis and governance for people and AI agents</strong></p>
@@ -28,9 +28,11 @@ Data Governor keeps a report’s data versions, calculations and supporting evid
 
 ## Quick start
 
-Run these commands at the repository root on **Windows x64, Linux x64 (glibc) or macOS (Apple silicon or Intel)** with [Node.js 24.18.0](.node-version) and [pnpm 11.22.0](package.json).
+Install [Node.js 24.18.0](.node-version) and [pnpm 11.22.0](package.json) on **Windows x64, Linux x64 (glibc) or macOS (Apple silicon or Intel)**. If you’re already in the repository root, start with `pnpm install`.
 
 ```sh
+git clone --branch main https://github.com/CaiZongyuan/data-governor.git
+cd data-governor
 pnpm install --frozen-lockfile
 pnpm studio
 ```
@@ -108,7 +110,7 @@ Studio, Desktop and CLI clients share a local Daemon. It coordinates Workspace w
 
 | Area | Source |
 | --- | --- |
-| Browser UI, assistant service and Windows shell | [studio](apps/studio) · [studio-server](apps/studio-server) · [desktop](apps/desktop) |
+| Browser UI, assistant service and cross-platform desktop app | [studio](apps/studio) · [studio-server](apps/studio-server) · [desktop](apps/desktop) |
 | Workspace operations, access and shared schemas | [core](packages/core) · [daemon](packages/daemon) · [protocol](packages/protocol) |
 | Query execution, storage and delivery | [compute](packages/compute) · [storage](packages/storage) · [asset](packages/asset) |
 | Commands, SDK and agent integrations | [cli](packages/cli) · [client](packages/client) · [mcp](packages/mcp) · [pi](packages/pi) |
