@@ -1,0 +1,81 @@
+name: Desktop release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref_name == github.event.repository.default_branch
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm desktop:package
+      - name: Archive the portable app
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          arch=$(node -p "process.arch")
+          cd apps/desktop/dist
+          case "$RUNNER_OS" in
+            Windows)
+              name="Data-Governor-v$version-windows-$arch"
+              mv win-x64-*/ "$name"
+              7z a -tzip "$name.zip" "$name"
+              7z t "$name.zip"
+              ;;
+            Linux)
+              name="Data-Governor-v$version-linux-$arch"
+              mv linux-"$arch"-*/ "$name"
+              tar -czf "$name.tar.gz" "$name"
+              tar -tzf "$name.tar.gz" > /dev/null
+              ;;
+            macOS)
+              name="Data-Governor-v$version-macos-$arch"
+              app=(darwin-"$arch"-*/'Data Governor.app')
+              codesign --verify --deep "${app[0]}"
+              ditto -c -k --keepParent "${app[0]}" "$name.zip"
+              unzip -tq "$name.zip"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            apps/desktop/dist/*.zip
+            apps/desktop/dist/*.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  draft:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+      - name: Prepare a draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$(gh api "repos/$GH_REPO/contents/package.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -r .version)"
+          files=("Data-Governor-$tag-"{windows-x64.zip,linux-x64.tar.gz,macos-arm64.zip,macos-x64.zip})
+          sha256sum "${files[@]}" | tee SHA256SUMS.txt
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Data Governor $tag" --notes "" "${files[@]}" SHA256SUMS.txt

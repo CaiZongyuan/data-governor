@@ -13,6 +13,7 @@ if (!['win32-x64', 'darwin-arm64', 'darwin-x64', 'linux-x64'].includes(nativeTar
 }
 
 const require = createRequire(import.meta.url);
+const { version } = require('../../../package.json');
 const shell = fileURLToPath(new URL('../src/', import.meta.url));
 const studio = fileURLToPath(new URL('../../studio/dist', import.meta.url));
 const electron = require('electron');
@@ -44,11 +45,14 @@ try {
     const plist = join(appBundle, 'Contents/Info.plist');
     execFileSync('plutil', ['-replace', 'CFBundleIdentifier', '-string', 'com.caizongyuan.data-governor', plist]);
     execFileSync('plutil', ['-replace', 'CFBundleName', '-string', 'Data Governor', plist]);
+    execFileSync('plutil', ['-replace', 'CFBundleShortVersionString', '-string', version, plist]);
+    execFileSync('plutil', ['-replace', 'CFBundleVersion', '-string', version, plist]);
   } else {
     await rename(join(output, basename(electron)), executable);
   }
   await build({ ...bundle, entryPoints: [join(shell, 'main.ts')], outfile: join(unpackedApp, 'main.mjs'), external: ['electron'] });
-  await writeFile(join(unpackedApp, 'package.json'), JSON.stringify({ name: 'data-governor', productName: 'Data Governor', main: 'main.mjs' }));
+  await writeFile(join(unpackedApp, 'package.json'), JSON.stringify({ name: 'data-governor', productName: 'Data Governor', version, main: 'main.mjs' }));
+  await cp(new URL('../../../LICENSE', import.meta.url), join(resources, 'Data-Governor-LICENSE.txt'));
   await createPackage(unpackedApp, join(resources, 'app.asar'));
   await rm(unpackedApp, { recursive: true });
   await flipFuses(executable, {
